@@ -491,9 +491,8 @@ test('after the appointment: how it went, a quote recorded; then won from the ac
   await shot(page, 'how-did-it-go-visit-390')
   await sheet.getByRole('button', { name: /^It went ahead/ }).click()
   await expect(sheet).toHaveCount(0)
-  await expect(page).toHaveURL(/#\/enquiries\/e-await1\/estimate$/)
-  await expect(page.getByLabel('Price in euro')).toBeFocused()
-  await page.getByRole('link', { name: /^Back to/ }).click()
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-await1')
+  await page.goto('/#/enquiries/e-await1')
   await expect(nowCard(page)).toContainText('Write the estimate')
   expect(world.rpcCalls.find((c) => c.name === 'set_booking_attendance')?.body).toEqual({
     p_booking_id: 'b-await',

@@ -227,6 +227,10 @@ test('screens at 390px for the review (before and after)', async ({ page }) => {
     .getByRole('dialog')
     .getByRole('button', { name: /^It went ahead/ })
     .click()
+  // The estimate opens in Q3 Estimates for this enquiry (only the id travels); the console's
+  // own estimate screen is kept, one tap away.
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-visit1')
+  await page.goto('/#/enquiries/e-visit1/estimate')
   await expect(page.getByLabel('Price in euro')).toBeFocused()
   await expect(page.getByRole('group', { name: 'Plus or minus' })).toBeVisible()
   await shot(page, 'f7-f8-estimate-form')
@@ -292,6 +296,10 @@ test('F3, F7: after a visit the next step is the estimate, with one filled butto
     .getByRole('dialog')
     .getByRole('button', { name: /^It went ahead/ })
     .click()
+  // The estimate opens in Q3 Estimates for this enquiry (only the id travels); the console's
+  // own estimate screen is kept, one tap away.
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-visit1')
+  await page.goto('/#/enquiries/e-visit1/estimate')
   await expect(page.getByLabel('Price in euro')).toBeFocused()
 
   // The plus-or-minus chips are 48px targets.

@@ -220,6 +220,14 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
   await page.route(/\/(rest|auth|functions|storage)\/v1\//, (route) =>
     route.abort('blockedbyclient'),
   )
+  // Q3 Estimates (the estimating tool) is another site: a stub page that says where it was sent.
+  await page.route('https://est.q3interiors.ie/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<!doctype html><title>Q3 Estimates (stub)</title><h1>Q3 Estimates</h1>',
+    }),
+  )
 
   const store: AccountStore = {
     staffMember: async (id) => world.staff.get(id) ?? null,

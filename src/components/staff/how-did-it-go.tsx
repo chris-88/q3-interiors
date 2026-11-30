@@ -2,11 +2,11 @@
 // answers, each saying what happens next; it replaces Attended / No-show, "We already spoke" and
 // "Mark as contacted" as separate controls. The server actions behind them are unchanged.
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
 import { useCallHeldEarly } from '@/api/after-call'
 import { useSetEnquiryStatus, type EnquiryDetail } from '@/api/enquiries'
 import { useSetAttendance, type StaffBooking } from '@/api/staff-booking'
-import { AfterCallChoices, taskPath } from '@/components/staff/after-call'
+import { AfterCallChoices } from '@/components/staff/after-call'
+import { newEstimateUrl } from '@/lib/estimates-tool'
 import { MovePanel } from '@/components/staff/booking-actions'
 import { Button } from '@/components/ui/button'
 import { formatShortWhen } from '@/lib/format'
@@ -85,7 +85,6 @@ export function HowDidItGo({
   /** Names the step it moved on to in the sheet's title. */
   retitle?: (title: string | null) => void
 }) {
-  const navigate = useNavigate()
   const [target] = useState(() => outcomeTarget(bookings, now))
   const [step, setStepState] = useState<Step>('ask')
   const setStep = (next: Step) => {
@@ -118,7 +117,8 @@ export function HowDidItGo({
     record('attended', () => {
       if (!visit) return setStep('next')
       close()
-      navigate(taskPath(enquiry.id, 'estimate'))
+      // Next: the estimate, written in Q3 Estimates for this enquiry.
+      window.location.assign(newEstimateUrl(enquiry.id))
     })
 
   return (

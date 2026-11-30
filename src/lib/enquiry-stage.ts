@@ -724,6 +724,7 @@ export type ActionKey =
   | 'not_suitable'
   | 'edit_result'
   | 'plan'
+  | 'estimate_here'
 
 /**
  * When the stage is due: `date` is an Irish calendar day (YYYY-MM-DD) or, for the diary, the

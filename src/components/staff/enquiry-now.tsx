@@ -29,6 +29,7 @@ import {
 } from '@/lib/enquiry-stage'
 import { formatShortDay, formatShortWhen } from '@/lib/format'
 import { draftAction, draftOf, draftTitle, type DraftKind } from '@/lib/task-draft'
+import { estimateEditUrl, newEstimateUrl, toolEstimateId } from '@/lib/estimates-tool'
 import { isKnown } from '@/lib/tolerant'
 import { OUTCOME_STAGES } from '@/lib/outcome'
 
@@ -102,7 +103,9 @@ export function draftLine(enquiry: EnquiryDetail, view: StageView): string | nul
 
 /** An action's title, or "Carry on with …" while its draft waits on this device. */
 const titleOf = (key: ActionKey, first: string, draft: DraftKind | null) =>
-  draftTitle(key, draft) ?? ACTIONS[key].title(first)
+  // A new estimate is written in Q3 Estimates; only the console's own screen holds a draft.
+  (key === 'write_estimate' || key === 'updated_estimate' ? null : draftTitle(key, draft)) ??
+  ACTIONS[key].title(first)
 
 export function NowCard({ enquiry, view }: { enquiry: EnquiryDetail; view: StageView }) {
   const first = firstName(enquiry)
@@ -292,12 +295,20 @@ export const ACTIONS: Record<ActionKey, ActionDef> = {
   },
   write_estimate: {
     title: () => 'Write the estimate',
-    line: 'A price range and the work; you check the email before it goes',
-    href: (e) => `#/enquiries/${e.id}/estimate`,
+    line: 'Opens Q3 Estimates for this enquiry',
+    href: (e) => newEstimateUrl(e.id),
   },
   updated_estimate: {
     title: () => 'Send an updated estimate',
-    line: 'A new range, good for a fresh 10 days',
+    line: 'Revise it in Q3 Estimates; a fresh 10 days',
+    href: (e) => {
+      const tool = toolEstimateId(e.estimates)
+      return tool ? estimateEditUrl(tool) : newEstimateUrl(e.id)
+    },
+  },
+  estimate_here: {
+    title: () => 'Write it here instead',
+    line: 'The estimate screen in this console',
     href: (e) => `#/enquiries/${e.id}/estimate`,
   },
   write_quote: {
@@ -392,12 +403,21 @@ export function ActionBar({
   const first = firstName(enquiry)
   const draft = draftOf(enquiry, view)
   // A draft waiting on this device leads, whatever the stage's own primary (which then joins the
-  // others in the sheet).
-  const carryOn = draftAction(view, draft) as ActionKey | null
+  // others in the sheet). An estimate draft lives in the console's own screen, so it carries on
+  // there; writing a new one opens Q3 Estimates.
+  const offered = draftAction(view, draft) as ActionKey | null
+  const carryOn: ActionKey | null =
+    offered === 'write_estimate' || offered === 'updated_estimate' ? 'estimate_here' : offered
   const primary = carryOn ?? barAction(view)
-  const others = [...(carryOn && view.primary ? [view.primary] : []), ...view.others].filter(
-    (k) => k !== primary,
+  const estimateOffered = [view.primary, ...view.others].some(
+    (k) => k === 'write_estimate' || k === 'updated_estimate',
   )
+  const others = [
+    ...(carryOn && view.primary ? [view.primary] : []),
+    ...view.others,
+    // The console's own estimate screen stays one tap away.
+    ...(estimateOffered ? (['estimate_here'] as const) : []),
+  ].filter((k, i, all) => k !== primary && all.indexOf(k) === i)
   const show = (key: ActionKey | null, listed = false) => {
     setPanel(key)
     setRetitled(null)

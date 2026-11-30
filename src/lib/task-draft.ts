@@ -85,7 +85,7 @@ export function draftHasContent(
   return JSON.stringify(values) !== JSON.stringify(start)
 }
 
-const ESTIMATE_ACTIONS = ['write_estimate', 'updated_estimate']
+const ESTIMATE_ACTIONS = ['write_estimate', 'updated_estimate', 'estimate_here']
 const QUOTE_ACTIONS = ['write_quote', 'revise_quote']
 
 /**

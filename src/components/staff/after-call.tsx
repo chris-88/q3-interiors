@@ -13,6 +13,7 @@ import {
 import type { EnquiryDetail } from '@/api/enquiries'
 import { Confirm } from '@/components/staff/confirm'
 import { TaskBar } from '@/components/staff/task-frame'
+import { newEstimateUrl } from '@/lib/estimates-tool'
 import { SlotPicker } from '@/components/booking/slot-picker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -279,12 +280,13 @@ export function AfterCallChoices({ enquiry, now }: { enquiry: EnquiryDetail; now
             aria-hidden="true"
           />
         </Button>
-        <Link
-          to={taskPath(enquiry.id, 'estimate')}
+        {/* The estimate is written in Q3 Estimates (same tab: the same person carrying on). */}
+        <a
+          href={newEstimateUrl(enquiry.id)}
           className={buttonVariants({ variant: 'outline', className: wide })}
         >
           Write the estimate
-        </Link>
+        </a>
       </div>
       {choice === 'link' && <SendLinkPanel enquiry={enquiry} onClose={() => setChoice('none')} />}
     </>

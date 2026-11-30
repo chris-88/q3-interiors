@@ -31,12 +31,18 @@ export const estimateSchema = z.object({
     .string()
     .default('visit')
     .transform((v) => (v === 'call' ? ('call' as const) : ('visit' as const))),
+  // Sent from Q3 Estimates (2026-11-30): where, its id there, and whether the customer opened it.
+  source: z.string().default('console'),
+  external_id: z.string().nullable().default(null),
+  external_version: z.coerce.number().nullable().default(null),
+  viewed_at: z.string().nullable().default(null),
+  withdrawn_at: z.string().nullable().default(null),
 })
 
 export type Estimate = z.infer<typeof estimateSchema>
 
 export const ESTIMATE_COLUMNS =
-  'estimates (id, booking_id, price_eur, plus_minus_percent, low_eur, high_eur, work_items, work_looked_at, caveats, sent_at, valid_until, quote_requested_at, created_by_name, after)'
+  'estimates (id, booking_id, price_eur, plus_minus_percent, low_eur, high_eur, work_items, work_looked_at, caveats, sent_at, valid_until, quote_requested_at, created_by_name, after, source, external_id, external_version, viewed_at, withdrawn_at)'
 
 /** "9500", "9,500" and "€9,500" are all 9500; anything else is null. */
 export function parsePrice(text: string): number | null {

@@ -210,7 +210,10 @@ test('an estimate straight from the call: thanks for talking, the work we talked
   await expect(now(page)).toContainText('Spoke Wed 25 Nov')
   await primaryAction(page).click()
   await page.getByRole('dialog').getByRole('link', { name: 'Write the estimate' }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // The estimate opens in Q3 Estimates for this enquiry (only the id travels); the console's
+  // own estimate screen is kept, one tap away.
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-held01')
+  await page.goto('/#/enquiries/e-held01/estimate')
   const section = page.locator('main')
   await expect(
     section.getByText(/After the call on Wed 25 Nov, 11:00, no site visit\./),
@@ -241,6 +244,10 @@ test('held early with no booking: the estimate goes with the enquiry alone', asy
   const sheet = await chooseAction(page, /^How did it go/)
   await sheet.getByRole('button', { name: /^We spoke/ }).click()
   await sheet.getByRole('link', { name: 'Write the estimate' }).click()
+  // The estimate opens in Q3 Estimates for this enquiry (only the id travels); the console's
+  // own estimate screen is kept, one tap away.
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-fresh1')
+  await page.goto('/#/enquiries/e-fresh1/estimate')
   await page.getByLabel('Price in euro').fill('3000')
   await page.getByLabel('Anything else (optional)').fill('Hall floor relaid.')
   await taskAction(page, 'Check and send').click()
@@ -316,5 +323,24 @@ test('an estimate started at "Choose the next step": the bar carries it on, the 
   await expect(now(page)).toContainText('Estimate started, not sent (saved on this device)')
   const sheet = await openActions(page)
   await expect(sheet.getByRole('button', { name: /^Choose the next step/ })).toBeVisible()
-  await expect(sheet.getByRole('link', { name: /^Write the estimate|^Carry on/ })).toHaveCount(0)
+  await expect(sheet.getByRole('link', { name: /^Carry on/ })).toHaveCount(0)
+  // A new estimate is written in Q3 Estimates.
+  await expect(sheet.getByRole('link', { name: /^Write the estimate/ })).toHaveAttribute(
+    'href',
+    'https://est.q3interiors.ie/#/new?enquiry=e-held01',
+  )
+})
+
+test('Write the estimate opens Q3 Estimates for the enquiry, same tab, id only; "Write it here instead" stays', async ({
+  page,
+}) => {
+  await open(page, '/#/enquiries/e-held01')
+  const sheet = await openActions(page)
+  const here = sheet.getByRole('link', { name: /^Write it here instead/ })
+  await expect(here).toHaveAttribute('href', '#/enquiries/e-held01/estimate')
+  const write = sheet.getByRole('link', { name: /^Write the estimate/ })
+  await expect(write).not.toHaveAttribute('target', '_blank')
+  await write.click()
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-held01')
+  await expect(page.getByRole('heading', { name: 'Q3 Estimates' })).toBeVisible()
 })

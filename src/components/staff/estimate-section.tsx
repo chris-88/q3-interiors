@@ -13,6 +13,7 @@ import {
   quoteOverdue,
 } from '@/lib/enquiry-stage'
 import { formatDayMonth, formatShortWhen } from '@/lib/format'
+import { estimateEditUrl, estimateStatusUrl, newEstimateUrl } from '@/lib/estimates-tool'
 import { formatEuro, formatPercent } from '../../../supabase/functions/_shared/estimate.ts'
 
 /** The site visits an estimate can hang off: confirmed visits, newest first. */
@@ -62,7 +63,58 @@ export function estimateSource(
 }
 
 /** The current estimate's line, its follow-up and, under it, what it covered. */
+/** An estimate sent from Q3 Estimates: the range, where it came from, opened or not, the links. */
+function ToolEstimate({ estimate, now }: { estimate: Estimate; now: number }) {
+  const id = estimate.external_id ?? ''
+  const follow = estimateFollowUp(estimate, now)
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="font-medium">{estimateLine(estimate)}</p>
+      <p className="text-sm">
+        Sent from Q3 Estimates
+        {estimate.external_version && estimate.external_version > 1
+          ? ` · version ${estimate.external_version}`
+          : ''}
+        {estimate.created_by_name ? ` · ${estimate.created_by_name}` : ''}
+      </p>
+      <p className="text-sm font-medium">
+        {estimate.viewed_at
+          ? `Opened by the customer ${formatDayMonth(estimate.viewed_at)}`
+          : 'Not opened by the customer yet'}
+      </p>
+      {estimate.withdrawn_at && (
+        <p className="text-destructive text-sm">
+          Withdrawn {formatDayMonth(estimate.withdrawn_at)}
+        </p>
+      )}
+      {follow ? (
+        <p className="text-muted-foreground text-sm">{follow}</p>
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          Good until {formatDayMonth(estimate.valid_until)}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2 pt-1">
+        <a
+          href={estimateStatusUrl(id)}
+          className={buttonVariants({ variant: 'outline', className: 'h-12 px-5' })}
+        >
+          Open the estimate
+        </a>
+        <a
+          href={estimateEditUrl(id)}
+          className={buttonVariants({ variant: 'outline', className: 'h-12 px-5' })}
+        >
+          Revise
+        </a>
+      </div>
+    </div>
+  )
+}
+
 export function EstimateSummary({ estimate, now }: { estimate: Estimate; now: number }) {
+  if (estimate.source === 'q3-estimates' && estimate.external_id)
+    return <ToolEstimate estimate={estimate} now={now} />
   const state = estimateState(estimate, now)
   const follow = estimateFollowUp(estimate, now)
   return (
@@ -136,17 +188,26 @@ export function EstimateSection({
       ) : (
         <p className="text-muted-foreground text-sm">No estimate sent yet.</p>
       )}
-      {visit && !(offeredAbove && !current) && (
-        // Folded sections never draw a filled button: the bar holds the one primary action.
-        <Link
-          to={`/enquiries/${enquiry.id}/estimate`}
-          className={buttonVariants({
-            variant: 'outline',
-            className: 'h-12 w-full sm:w-auto sm:self-start sm:px-6',
-          })}
-        >
-          {current ? 'Send an updated estimate' : 'Write the estimate'}
-        </Link>
+      {visit && !(offeredAbove && !current) && !(current?.source === 'q3-estimates') && (
+        // Folded sections never draw a filled button: the bar holds the one primary action. The
+        // estimate is written in Q3 Estimates; the console's own screen stays a link away.
+        <div className="flex flex-col gap-1">
+          <a
+            href={newEstimateUrl(enquiry.id)}
+            className={buttonVariants({
+              variant: 'outline',
+              className: 'h-12 w-full sm:w-auto sm:self-start sm:px-6',
+            })}
+          >
+            {current ? 'Send an updated estimate' : 'Write the estimate'}
+          </a>
+          <Link
+            to={`/enquiries/${enquiry.id}/estimate`}
+            className="text-primary inline-flex min-h-12 items-center self-start text-sm underline"
+          >
+            Write it here instead
+          </Link>
+        </div>
       )}
       {earlier.length > 0 && (
         <details>

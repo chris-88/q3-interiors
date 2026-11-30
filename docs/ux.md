@@ -127,6 +127,12 @@ Every enquiry has exactly one stage, worked out in the browser by `stageOf()` in
   - A call that went ahead carries on to "Choose the next step", in this order: Book the site visit (first, filled), Send a booking link, Write the estimate (last).
 - **Choices that expand:** an open choice carries `aria-expanded`, a heavier edge and a turned chevron, never only a lighter fill.
 
+### Estimates are written in Q3 Estimates
+
+- "Write the estimate" opens the estimating tool for the enquiry in the same tab (the same person carrying on), with only the enquiry id in the link. The tool's own screens are graded by its builders.
+- The console's own estimate screen stays one tap away as "Write it here instead" (sheet and Estimate fold) until the new route has been used on a real job (open question with Chris).
+- An estimate sent from the tool reads in the Estimate fold like any other, plus where it came from, whether the customer opened it, a withdrawal, and two links: "Open the estimate" and "Revise". Nothing in the fold starts a second estimate beside it.
+
 ### Task screens
 
 - **Routes:** `#/enquiries/:id/estimate`, `/quote`, `/visit`, `/call`.

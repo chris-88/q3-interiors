@@ -778,7 +778,7 @@ function EnquiryView({ enquiry, now }: { enquiry: EnquiryDetail; now: number }) 
             title="Estimate"
             summary={
               estimate
-                ? `Sent ${formatDayMonth(estimate.sent_at)} · ${formatRange(estimate.low_eur, estimate.high_eur)}`
+                ? `Sent ${formatDayMonth(estimate.sent_at)} · ${formatRange(estimate.low_eur, estimate.high_eur)}${estimate.source === 'q3-estimates' ? (estimate.viewed_at ? ' · opened' : ' · not opened yet') : ''}`
                 : 'Not sent yet'
             }
           >

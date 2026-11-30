@@ -31,6 +31,8 @@ const EVENT_TEXT: Record<string, string> = {
   call_booked_by_staff: 'Call booked for the customer',
   plan_started: 'Job plan started',
   stage_done: 'Stage done',
+  estimate_viewed: 'Customer opened the estimate',
+  estimate_withdrawn: 'Estimate withdrawn',
 }
 
 /** An `email_sent` event's detail is the message template. */

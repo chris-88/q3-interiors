@@ -203,6 +203,10 @@ test('staff write an estimate on its own screen: live range, a draft kept, check
     .getByRole('dialog')
     .getByRole('button', { name: /^It went ahead/ })
     .click()
+  // The estimate opens in Q3 Estimates for this enquiry (only the id travels); the console's
+  // own estimate screen is kept, one tap away.
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-visit1')
+  await page.goto('/#/enquiries/e-visit1/estimate')
   await expect(page).toHaveURL(/#\/enquiries\/e-visit1\/estimate$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Write the estimate' })).toBeVisible()
   await expect(page.getByText('Step 1 of 2: the estimate')).toBeVisible()
@@ -329,7 +333,12 @@ test('staff write an estimate on its own screen: live range, a draft kept, check
   await shot(page, 'staff-estimate-sent')
 
   // Next time: the added item is offered (not ticked); Edit list removes one for good.
-  await section.getByRole('link', { name: 'Send an updated estimate' }).click()
+  // An updated estimate is written in Q3 Estimates; the console's own screen is one link away.
+  await expect(section.getByRole('link', { name: 'Send an updated estimate' })).toHaveAttribute(
+    'href',
+    'https://est.q3interiors.ie/#/new?enquiry=e-visit1',
+  )
+  await section.getByRole('link', { name: 'Write it here instead' }).click()
   await expect(page.getByLabel('Price in euro')).toHaveValue('')
   expect(await chipLabels(page)).toContain('Move the radiator')
   await expect(page.getByRole('checkbox', { name: 'Move the radiator' })).not.toBeChecked()
@@ -369,6 +378,10 @@ test('an enquiry with no project type is offered the "any job" items, and a note
     .getByRole('dialog')
     .getByRole('button', { name: /^It went ahead/ })
     .click()
+  // The estimate opens in Q3 Estimates for this enquiry (only the id travels); the console's
+  // own estimate screen is kept, one tap away.
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/new?enquiry=e-visit1')
+  await page.goto('/#/enquiries/e-visit1/estimate')
   await expect(page.getByLabel('Price in euro')).toBeFocused()
   expect(await chipLabels(page)).toEqual(['Strip out', 'Painting', 'Waste removal'])
   await page.getByLabel('Price in euro').fill('2500')
@@ -404,4 +417,76 @@ test('the list and the enquiry page show where each estimate stands', async ({ p
   await asked.getByRole('link').click()
   await expect(nowCard(page)).toContainText('Asked for a quote 25 Nov')
   await expect(primaryAction(page)).toHaveText('Write the quote')
+})
+
+test('an estimate sent from Q3 Estimates: the range, where from, opened or not, and its links', async ({
+  page,
+}) => {
+  const world = await open(page, '/#/enquiries/e-visit1')
+  const row = (world.tables.enquiries as { id: string; estimates?: unknown[] }[]).find(
+    (e) => e.id === 'e-visit1',
+  )
+  const tool = {
+    id: '00000000-0000-4000-8000-0000000e0e01',
+    booking_id: null,
+    price_eur: 10000,
+    plus_minus_percent: 5,
+    low_eur: 9500,
+    high_eur: 10500,
+    work_items: [],
+    work_looked_at: 'As set out in your estimate.',
+    caveats: 'VAT included',
+    sent_at: '2026-11-25T15:00:00Z',
+    valid_until: '2026-12-05T15:00:00Z',
+    quote_requested_at: null,
+    created_by_name: 'Sam Staff',
+    after: 'visit',
+    source: 'q3-estimates',
+    external_id: 'est_abc123',
+    external_version: 2,
+    viewed_at: null,
+    withdrawn_at: null,
+  }
+  if (row) row.estimates = [tool]
+  await page.reload()
+  await expect(page.locator('#fold-estimate summary')).toContainText(
+    'Sent 25 Nov · €9,500 to €10,500 · not opened yet',
+  )
+  await openFold(page, 'Estimate')
+  const section = page.getByRole('region', { name: 'Estimate', exact: true })
+  await expect(section).toContainText('Sent from Q3 Estimates · version 2 · Sam Staff')
+  await expect(section).toContainText('Not opened by the customer yet')
+  await expect(section.getByRole('link', { name: 'Open the estimate' })).toHaveAttribute(
+    'href',
+    'https://est.q3interiors.ie/#/estimates/est_abc123',
+  )
+  await expect(section.getByRole('link', { name: 'Revise' })).toHaveAttribute(
+    'href',
+    'https://est.q3interiors.ie/#/estimates/est_abc123/edit',
+  )
+  // Nothing in the fold starts a second estimate beside it.
+  await expect(section.getByRole('link', { name: 'Write the estimate' })).toHaveCount(0)
+  await shot(page, 'staff-estimate-from-tool')
+
+  // Opened by the customer, then withdrawn: both shown; the stage does not move back.
+  if (row)
+    row.estimates = [
+      { ...tool, viewed_at: '2026-11-26T09:00:00Z', withdrawn_at: '2026-11-26T12:00:00Z' },
+    ]
+  await page.reload()
+  await expect(page.locator('#fold-estimate summary')).toContainText('· opened')
+  await openFold(page, 'Estimate')
+  await expect(section).toContainText('Opened by the customer 26 Nov')
+  await expect(section).toContainText('Withdrawn 26 Nov')
+  await expect(nowCard(page)).toContainText('Waiting on Brian')
+  // "Send an updated estimate" revises the one in Q3 Estimates.
+  const sheet = page.getByRole('dialog')
+  await page
+    .getByRole('region', { name: 'Actions' })
+    .getByRole('button', { name: /^(More actions|Actions)$/ })
+    .click()
+  await expect(sheet.getByRole('link', { name: /^Send an updated estimate/ })).toHaveAttribute(
+    'href',
+    'https://est.q3interiors.ie/#/estimates/est_abc123/edit',
+  )
 })

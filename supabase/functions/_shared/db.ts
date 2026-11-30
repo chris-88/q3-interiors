@@ -415,8 +415,11 @@ export const accountStore: AccountStore = {
 /** The estimates bridge's store: private.bridge_* as postgres (never granted to the API roles). */
 export const bridgeStore: BridgeDb = {
   async staff(email) {
-    const [row] = await sql()`select display_name from private.bridge_staff(${email})`
-    return row ? { name: (row.display_name as string | null) ?? null } : null
+    const [row] = await sql()`select b.display_name, s.role
+      from private.bridge_staff(${email}) b join public.staff s on s.user_id = b.user_id`
+    return row
+      ? { name: (row.display_name as string | null) ?? null, admin: row.role === 'admin' }
+      : null
   },
   async house() {
     const [row] =

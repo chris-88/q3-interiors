@@ -19,7 +19,7 @@ export type PrefillRaw = {
 export type EventStatus = 'accepted' | 'duplicate' | 'stale' | 'not_found' | 'bad_range'
 
 export type BridgeDb = {
-  staff(email: string): Promise<{ name: string | null } | null>
+  staff(email: string): Promise<{ name: string | null; admin: boolean } | null>
   house(): Promise<BridgeHouse>
   prefill(enquiryId: string, staffEmail: string): Promise<PrefillRaw | null>
   event(e: {
@@ -187,7 +187,7 @@ export async function handleBridge(
     if (!staff) return { status: 200, body: { staff: false } }
     return {
       status: 200,
-      body: { staff: true, name: staff.name, house: await deps.db.house() },
+      body: { staff: true, name: staff.name, admin: staff.admin, house: await deps.db.house() },
     }
   }
 

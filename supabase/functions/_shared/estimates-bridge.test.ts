@@ -12,6 +12,7 @@ import {
 const SECRET = 'bridge-secret-for-tests'
 const ENQUIRY = '00000000-0000-4000-8000-000000000001'
 const STAFF = 'staff@example.invalid'
+const ADMIN = 'admin@example.invalid'
 
 const schema = {
   steps: [
@@ -74,7 +75,12 @@ function fakeDb(over: Partial<BridgeDb> = {}) {
   const calls: string[] = []
   let allowed = 1000
   const db: BridgeDb = {
-    staff: async (e) => (e.toLowerCase() === STAFF ? { name: 'Staff Person' } : null),
+    staff: async (e) =>
+      e.toLowerCase() === STAFF
+        ? { name: 'Staff Person', admin: false }
+        : e.toLowerCase() === ADMIN
+          ? { name: 'Admin Person', admin: true }
+          : null,
     house: async () => ({ name: 'Q3 Interiors', phone: '01 555 0100', email: 'hello@q3.example' }),
     prefill: async (id, e) => (id === ENQUIRY && e === STAFF ? prefillRaw : null),
     event: async (e) => {
@@ -180,9 +186,13 @@ describe('the estimates bridge', () => {
       body: {
         staff: true,
         name: 'Staff Person',
+        admin: false,
         house: { name: 'Q3 Interiors', phone: '01 555 0100', email: 'hello@q3.example' },
       },
     })
+    expect(
+      ((await call({ action: 'staff_check', email: ADMIN }, db)).body as { admin?: boolean }).admin,
+    ).toBe(true)
     expect(await call({ action: 'staff_check', email: 'someone@example.invalid' }, db)).toEqual({
       status: 200,
       body: { staff: false },

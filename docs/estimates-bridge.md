@@ -45,9 +45,12 @@ Responses (200):
 {
   "staff": true,
   "name": "Staff Person",
+  "admin": false,
   "house": { "name": "Q3 Interiors", "phone": "01 555 0100", "email": "hello@example.com" }
 }
 ```
+
+`admin` (added 2026-11-30) is true for the console's admin role, false for staff. It is only sent with `"staff": true`; treat an absent field as false.
 
 ## `enquiry_prefill`
 

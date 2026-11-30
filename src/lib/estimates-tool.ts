@@ -3,6 +3,9 @@
 // (supabase/functions/estimates-bridge, docs/estimates-bridge.md).
 export const ESTIMATES_URL = 'https://est.q3interiors.ie'
 
+/** Q3 Estimates' admin screen for the tradesmen using it (admins only). */
+export const TRADERS_URL = `${ESTIMATES_URL}/#/admin/traders`
+
 /** Start an estimate for this enquiry. */
 export const newEstimateUrl = (enquiryId: string) =>
   `${ESTIMATES_URL}/#/new?enquiry=${encodeURIComponent(enquiryId)}`

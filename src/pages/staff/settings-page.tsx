@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { TRADERS_URL } from '@/lib/estimates-tool'
 import { ApiError } from '@/api/errors'
 import {
   WEEKDAYS,
@@ -502,6 +503,15 @@ export function BookingSettingsForm({ initial }: { initial: BookingSettings }) {
   )
 }
 
+/** Admin screens that live in Q3 Estimates (another site; a plain link, same tab). */
+const TOOL_LINKS: { href: string; label: string; hint: string }[] = [
+  {
+    href: TRADERS_URL,
+    label: 'Tradesmen on Q3 Estimates',
+    hint: 'Who can use the estimating tool, in Q3 Estimates',
+  },
+]
+
 const SETUP_LINKS: { to: string; label: string; hint: string }[] = [
   {
     to: '/settings/people',
@@ -575,6 +585,17 @@ function SetupLinks() {
               <span className="text-primary font-medium underline">{l.label}</span>
               <span className="text-muted-foreground text-sm">{l.hint}</span>
             </Link>
+          </li>
+        ))}
+        {TOOL_LINKS.map((l) => (
+          <li key={l.href}>
+            <a
+              href={l.href}
+              className="hover:bg-muted flex min-h-12 flex-col justify-center rounded-md px-2 py-2"
+            >
+              <span className="text-primary font-medium underline">{l.label}</span>
+              <span className="text-muted-foreground text-sm">{l.hint}</span>
+            </a>
           </li>
         ))}
       </ul>

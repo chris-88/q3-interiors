@@ -105,8 +105,24 @@ test('staff cannot open admin screens, and a switched-off account is told so', a
   await expect(page.getByRole('heading', { name: 'Admins only' })).toBeVisible()
   await page.goto('/#/settings')
   await expect(page.getByRole('navigation', { name: 'Set-up (admins)' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Tradesmen on Q3 Estimates/ })).toHaveCount(0)
 
   world.staff.get('u-staff')!.active = false
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Your account is switched off' })).toBeVisible()
+})
+
+test('admins: Settings links to the tradesmen screen in Q3 Estimates, same tab', async ({
+  page,
+}) => {
+  await installFakeStaff(page)
+  await page.goto('/#/settings')
+  await signIn(page, 'admin@example.com', 'correct horse battery staple')
+  const setup = page.getByRole('navigation', { name: 'Set-up (admins)' })
+  const link = setup.getByRole('link', { name: /Tradesmen on Q3 Estimates/ })
+  await expect(link).toHaveAttribute('href', 'https://est.q3interiors.ie/#/admin/traders')
+  await expect(link).not.toHaveAttribute('target', '_blank')
+  expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(48)
+  await link.click()
+  await expect(page).toHaveURL('https://est.q3interiors.ie/#/admin/traders')
 })

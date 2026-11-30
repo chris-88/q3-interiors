@@ -27,6 +27,7 @@ import type {
   StaffAvailability,
 } from './types.ts'
 import type { AccountStore, StaffAccount } from './staff-accounts.ts'
+import type { BridgeDb, EventStatus, PrefillRaw } from './estimates-bridge.ts'
 
 let shared: ReturnType<typeof postgres> | null = null
 
@@ -410,3 +411,45 @@ export const accountStore: AccountStore = {
     await sql()`select private.kick_worker()`
   },
 }
+
+/** The estimates bridge's store: private.bridge_* as postgres (never granted to the API roles). */
+export const bridgeStore: BridgeDb = {
+  async staff(email) {
+    const [row] = await sql()`select display_name from private.bridge_staff(${email})`
+    return row ? { name: (row.display_name as string | null) ?? null } : null
+  },
+  async house() {
+    const [row] =
+      await sql()`select trading_name, legal_name, contact_phone, contact_email from public.business_details limit 1`
+    return {
+      name:
+        (row?.trading_name as string | null) ||
+        (row?.legal_name as string | null) ||
+        'Q3 Interiors',
+      phone: (row?.contact_phone as string | null) ?? null,
+      email: (row?.contact_email as string | null) ?? null,
+    }
+  },
+  async prefill(enquiryId, staffEmail) {
+    const [row] = await sql()`select private.bridge_prefill(${enquiryId}, ${staffEmail}) as v`
+    return (row?.v as PrefillRaw | null | undefined) ?? null
+  },
+  async event(e) {
+    const [row] = await sql()`select private.bridge_estimate_event(
+      ${e.enquiryId}, ${e.staffEmail}, ${e.kind}, ${e.estimateId}, ${e.version},
+      ${e.lowCents}, ${e.highCents}, ${e.vatLabel}, ${e.at}) as v`
+    const v = (row?.v ?? {}) as { status?: EventStatus; estimate_row_id?: string | null }
+    return { status: v.status ?? 'not_found', estimateRowId: v.estimate_row_id ?? null }
+  },
+  async mintAccessToken(enquiryId) {
+    const [row] =
+      await sql()`select private.mint_enquiry_token(${enquiryId}) ->> 'access_token' as t`
+    return String(row?.t ?? '')
+  },
+  async rateLimit() {
+    const [row] =
+      await sql()`select private.rate_limit_take('bridge', 'q3-estimates', ${null}, ${BRIDGE_LIMIT}) as ok`
+    return Boolean(row?.ok)
+  },
+}
+const BRIDGE_LIMIT = 600

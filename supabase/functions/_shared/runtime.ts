@@ -25,6 +25,8 @@ export const config = {
   googleClientSecret: env('GOOGLE_CLIENT_SECRET'),
   encryptionKey: env('Q3_TOKEN_ENCRYPTION_KEY'),
   workerSecret: env('Q3_WORKER_SECRET'),
+  // Shared with the Q3 estimating tool's backend (estimates-bridge only).
+  bridgeSecret: env('Q3_BRIDGE_SECRET'),
   resendKey: env('Q3_RESEND_API_KEY'),
   emailFrom: env('Q3_EMAIL_FROM') ?? 'Q3 Interiors <bookings@q3interiors.ie>',
   supabaseUrl: env('SUPABASE_URL') ?? 'http://api-gw:8000',

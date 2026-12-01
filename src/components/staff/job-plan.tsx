@@ -57,7 +57,7 @@ export function useWide(query = '(min-width: 1024px)') {
   return wide
 }
 
-const errorText = 'Not saved. Try again.'
+export const errorText = 'Not saved. Try again.'
 
 /** The unit as chips, so "m2" and "sqm" do not split; anything else is typed under Other. */
 export function UnitChips({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -117,7 +117,7 @@ export function UnitChips({ value, onChange }: { value: string; onChange: (v: st
   )
 }
 
-function Err({ show, text = errorText }: { show: boolean; text?: string }) {
+export function Err({ show, text = errorText }: { show: boolean; text?: string }) {
   if (!show) return null
   return (
     <p role="alert" className="text-destructive text-sm">
@@ -134,7 +134,7 @@ const lineSum = (l: PlanLine) =>
 // One line
 // ---------------------------------------------------------------------------------------------
 
-function GotIt({ enquiryId, line }: { enquiryId: string; line: PlanLine }) {
+export function GotIt({ enquiryId, line }: { enquiryId: string; line: PlanLine }) {
   const got = useLineGot(enquiryId)
   // Shown at once; the saved value takes over once the plan is read again.
   const [want, setWant] = useState<boolean | null>(null)
@@ -401,7 +401,7 @@ function useSettled<T>(value: T, ms = 200): T {
   return settled
 }
 
-function AddItem({
+export function AddItem({
   enquiryId,
   stage,
   onAdded,
@@ -444,12 +444,12 @@ function AddItem({
   return (
     <div className="flex flex-col gap-2">
       <label htmlFor={`${id}-q`} className="sr-only">
-        Add item to {stage.name}
+        Add a material to {stage.name}
       </label>
       <Input
         id={`${id}-q`}
         autoComplete="off"
-        placeholder="Add item"
+        placeholder="+ Add a material (search your list)"
         className="h-12 text-base"
         value={query}
         aria-describedby={`${id}-hint`}
@@ -519,7 +519,7 @@ function AddItem({
 // A stage's own controls: done, tradesperson, rename / move / remove
 // ---------------------------------------------------------------------------------------------
 
-function StageDone({ enquiryId, stage }: { enquiryId: string; stage: PlanStage }) {
+export function StageDone({ enquiryId, stage }: { enquiryId: string; stage: PlanStage }) {
   const done = useStageDone(enquiryId)
   const [want, setWant] = useState<boolean | null>(null)
   const checked = want ?? !!stage.done_at
@@ -550,14 +550,17 @@ function StageDone({ enquiryId, stage }: { enquiryId: string; stage: PlanStage }
 
 const NEW = '__new__'
 
-function TradespersonPicker({
+export function TradespersonPicker({
   enquiryId,
   stage,
   people,
+  onDone,
 }: {
   enquiryId: string
   stage: PlanStage
   people: Tradesperson[]
+  /** Called once a choice is saved (the stage screen's sheet then closes). */
+  onDone?: () => void
 }) {
   const id = useId()
   const set = useStageTradesperson(enquiryId)
@@ -585,7 +588,10 @@ function TradespersonPicker({
         onChange={(e) => {
           if (e.target.value === NEW) return setAdding(true)
           setAdding(false)
-          set.mutate({ stageId: stage.id, tradespersonId: e.target.value || null })
+          set.mutate(
+            { stageId: stage.id, tradespersonId: e.target.value || null },
+            { onSuccess: () => onDone?.() },
+          )
         }}
       >
         <NativeSelectOption value="">No one yet</NativeSelectOption>
@@ -616,6 +622,7 @@ function TradespersonPicker({
                         setName('')
                         setTrade('')
                         setPhone('')
+                        onDone?.()
                       },
                     },
                   ),
@@ -669,19 +676,38 @@ function TradespersonPicker({
   )
 }
 
-function StageOptions({
+/** In the table: a stage's rename, move and remove behind "Change stage". */
+function StageOptions(props: {
+  enquiryId: string
+  stage: PlanStage
+  first: boolean
+  last: boolean
+}) {
+  return (
+    <details className="group">
+      <summary className="text-muted-foreground flex min-h-12 cursor-pointer list-none items-center text-sm underline underline-offset-4 [&::-webkit-details-marker]:hidden">
+        Change stage<span className="sr-only">: {props.stage.name}</span>
+      </summary>
+      <div className="pt-2">
+        <StageChanges {...props} />
+      </div>
+    </details>
+  )
+}
+
+/** Rename, move up or down, remove (with a confirm). The stage screen shows it in a sheet. */
+export function StageChanges({
   enquiryId,
   stage,
   first,
   last,
-  extra = null,
+  onRemoved,
 }: {
   enquiryId: string
   stage: PlanStage
   first: boolean
   last: boolean
-  /** An empty stage keeps its tradesperson in here, so the stage is one line and Add item. */
-  extra?: ReactNode
+  onRemoved?: () => void
 }) {
   const id = useId()
   const rename = useRenameStage(enquiryId)
@@ -690,12 +716,8 @@ function StageOptions({
   const [name, setName] = useState(stage.name)
   const [removing, setRemoving] = useState(false)
   return (
-    <details className="group">
-      <summary className="text-muted-foreground flex min-h-12 cursor-pointer list-none items-center text-sm underline underline-offset-4 [&::-webkit-details-marker]:hidden">
-        Change stage<span className="sr-only">: {stage.name}</span>
-      </summary>
-      <div className="flex flex-col gap-3 pt-2">
-        {extra}
+    <div>
+      <div className="flex flex-col gap-3">
         <form
           noValidate
           className="flex items-end gap-2"
@@ -754,13 +776,19 @@ function StageOptions({
             pending={remove.isPending}
             pendingLabel="Removing…"
             error={remove.isError ? errorText : null}
-            onConfirm={() => remove.mutate(stage.id)}
+            onConfirm={() =>
+              // The promise, not mutate's callback: the sheet may be gone once the plan is re-read.
+              remove.mutateAsync(stage.id).then(
+                () => onRemoved?.(),
+                () => undefined,
+              )
+            }
             onCancel={() => setRemoving(false)}
           />
         )}
         <Err show={rename.isError || move.isError} />
       </div>
-    </details>
+    </div>
   )
 }
 
@@ -768,31 +796,15 @@ function StageOptions({
 // The two layouts
 // ---------------------------------------------------------------------------------------------
 
-type Props = {
+export type PlanProps = {
   enquiryId: string
   plan: JobPlan
   people: Tradesperson[]
 }
 
-type ViewProps = Props & {
-  /** Only what is still to get: got items and stages with nothing left are hidden. */
-  onlyToGet: boolean
-  opened: Opened
-  setOpened: (o: Opened) => void
-}
+export type Opened = { lineId: string; focus: boolean } | null
 
-/** The stages and lines to show: everything, or only what is left to get. */
-function shownStages(plan: JobPlan, onlyToGet: boolean) {
-  const stages = planByStage(plan.stages, plan.lines)
-  if (!onlyToGet) return stages
-  return stages
-    .map((s) => ({ ...s, lines: s.lines.filter((l) => !l.got_at) }))
-    .filter((s) => s.lines.length > 0)
-}
-
-type Opened = { lineId: string; focus: boolean } | null
-
-function LineRow({
+export function LineRow({
   enquiryId,
   line,
   opened,
@@ -838,66 +850,6 @@ function LineRow({
       </button>
       <span className="shrink-0 text-right tabular-nums">{formatCents(lineTotal(line))}</span>
     </li>
-  )
-}
-
-function StageSections({ enquiryId, plan, people, onlyToGet, opened, setOpened }: ViewProps) {
-  const stages = shownStages(plan, onlyToGet)
-  const all = planByStage(plan.stages, plan.lines)
-  return (
-    <div className="flex flex-col gap-4">
-      {stages.map(({ stage, lines, totals }) => (
-        <section
-          key={stage.id}
-          aria-labelledby={`stage-${stage.id}`}
-          className={`bg-background flex flex-col rounded-md border p-3 ${totals.items === 0 ? 'gap-1' : 'gap-2'}`}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <h2 id={`stage-${stage.id}`} className="text-lg leading-snug font-medium break-words">
-              {stage.name}
-            </h2>
-            <StageDone enquiryId={enquiryId} stage={stage} />
-          </div>
-          {totals.items > 0 && (
-            <p className="text-muted-foreground text-sm">
-              {`${totals.items} ${totals.items === 1 ? 'item' : 'items'} · ${totals.got} got · ${formatCents(totals.cents)}`}
-            </p>
-          )}
-          {totals.items > 0 && (
-            <TradespersonPicker enquiryId={enquiryId} stage={stage} people={people} />
-          )}
-          {lines.length > 0 && (
-            <ul aria-label={`Items for ${stage.name}`} className="flex flex-col">
-              {lines.map((l) => (
-                <LineRow
-                  key={l.id}
-                  enquiryId={enquiryId}
-                  line={l}
-                  opened={opened}
-                  onClosed={() => setOpened(null)}
-                />
-              ))}
-            </ul>
-          )}
-          <AddItem
-            enquiryId={enquiryId}
-            stage={stage}
-            onAdded={(lineId, focus) => setOpened({ lineId, focus })}
-          />
-          <StageOptions
-            enquiryId={enquiryId}
-            stage={stage}
-            first={all[0]?.stage.id === stage.id}
-            last={all[all.length - 1]?.stage.id === stage.id}
-            extra={
-              totals.items === 0 ? (
-                <TradespersonPicker enquiryId={enquiryId} stage={stage} people={people} />
-              ) : null
-            }
-          />
-        </section>
-      ))}
-    </div>
   )
 }
 
@@ -954,9 +906,11 @@ function TableLine({
   )
 }
 
-function PlanTable({ enquiryId, plan, people, onlyToGet, opened, setOpened }: ViewProps) {
-  const stages = shownStages(plan, onlyToGet)
-  const order = planByStage(plan.stages, plan.lines)
+/** From 1024px, the Table tab: the whole plan in one table, for a full look and for printing. */
+export function PlanTable({ enquiryId, plan, people }: PlanProps) {
+  const [opened, setOpened] = useState<Opened>(null)
+  const stages = planByStage(plan.stages, plan.lines)
+  const order = stages
   const all = totalsOf(plan.lines)
   return (
     <table className="bg-background w-full border-collapse rounded-md border text-sm">
@@ -1071,7 +1025,7 @@ function PlanTable({ enquiryId, plan, people, onlyToGet, opened, setOpened }: Vi
   )
 }
 
-function AddStage({ enquiryId }: { enquiryId: string }) {
+export function AddStage({ enquiryId }: { enquiryId: string }) {
   const add = useAddStage(enquiryId)
   const [name, setName] = useState('')
   return (
@@ -1100,51 +1054,6 @@ function AddStage({ enquiryId }: { enquiryId: string }) {
       </Button>
       <Err show={add.isError} />
     </form>
-  )
-}
-
-/** The started plan: the job's totals, the stages (sections or the table), adding a stage. */
-export function PlanView(props: Props) {
-  const wide = useWide()
-  const [onlyToGet, setOnlyToGet] = useState(false)
-  const [opened, setOpened] = useState<Opened>(null)
-  const all = totalsOf(props.plan.lines)
-  const done = props.plan.stages.filter((s) => s.done_at).length
-  const left = all.items - all.got
-  const view = { ...props, onlyToGet, opened, setOpened }
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <p className="text-lg font-medium">{toGetLine(props.plan.lines)}</p>
-          {left > 0 && (
-            <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-5"
-                checked={onlyToGet}
-                onChange={(e) => setOnlyToGet(e.target.checked)}
-              />
-              Show only these
-            </label>
-          )}
-        </div>
-        <p>{nextStageLine(props.plan.stages, props.people)}</p>
-        <p className="text-muted-foreground text-sm">
-          {formatCents(all.cents)} in all · {all.items} {all.items === 1 ? 'item' : 'items'},{' '}
-          {all.got} got · {done} of {props.plan.stages.length} stages done
-        </p>
-      </div>
-      {onlyToGet && left === 0 ? (
-        <p className="text-muted-foreground">Everything is got.</p>
-      ) : wide ? (
-        <PlanTable {...view} />
-      ) : (
-        <StageSections {...view} />
-      )}
-      <AddStage enquiryId={props.enquiryId} />
-      <PlanLists />
-    </div>
   )
 }
 

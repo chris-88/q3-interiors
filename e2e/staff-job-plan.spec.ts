@@ -12,10 +12,11 @@ import {
 } from './fake-staff'
 
 /*
- * The job plan (slice 1): start from the job type's stages, add a new product on one job, reuse
- * it on a second job after its usual price changed (the first keeps its price), give a stage a
- * tradesperson, tick items got and a stage done; the table from 1024px. Fake backend only, sample
- * people. SCREENSHOTS_DIR keeps the screenshots.
+ * The job plan: start from the job type's stages; the summary (Stages: Next up and one row per
+ * stage; To get: what is left to buy, one tap and Undo); a screen per stage (Done, Who, Materials,
+ * previous and next, rename / move / remove in a sheet); reuse a product on a second job after its
+ * usual price changed; from 1024px the list and the stage side by side and the Table tab. Fake
+ * backend only, sample people. SCREENSHOTS_DIR keeps the screenshots.
  */
 
 const NOW = '2026-11-28T12:00:00Z'
@@ -146,7 +147,24 @@ async function open(page: Page, path: string) {
   return world
 }
 
-const stage = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+/** The plan's stage rows (a link each: "Tiling , to come: …"). */
+const stageRows = (page: Page) => page.getByRole('list', { name: 'Stages' }).getByRole('link')
+const stageRow = (page: Page, name: string) =>
+  page.getByRole('list', { name: 'Stages' }).getByRole('link', { name: new RegExp(`^${name} ?,`) })
+
+/** From the summary to a stage's own screen. */
+async function openStage(page: Page, name: string) {
+  await stageRow(page, name).click()
+  await expect(page.getByRole('heading', { level: 1, name })).toBeFocused()
+}
+
+async function startPlan(page: Page) {
+  await page
+    .getByRole('region', { name: 'Actions' })
+    .getByRole('button', { name: 'Start the plan' })
+    .click()
+  await expect(stageRow(page, 'Tiling')).toBeVisible()
+}
 
 async function addNewProduct(
   page: Page,
@@ -156,18 +174,17 @@ async function addNewProduct(
   unit: string,
   quantity = '1',
 ) {
-  const s = stage(page, stageName)
-  await s.getByLabel(`Add item to ${stageName}`).fill(name)
-  await s.getByRole('button', { name: `Add “${name}” as new` }).click()
+  await page.getByLabel(`Add a material to ${stageName}`).fill(name)
+  await page.getByRole('button', { name: `Add “${name}” as new` }).click()
   // The quantity is asked as the item goes in.
-  await expect(s.getByLabel('Quantity')).toBeFocused()
-  await s.getByLabel('Quantity').fill(quantity)
-  await s.getByLabel('Price each (€)').fill(price)
-  await s.getByRole('radio', { name: unit, exact: true }).check({ force: true })
-  await s.getByRole('button', { name: 'Save and add' }).click()
+  await expect(page.getByLabel('Quantity')).toBeFocused()
+  await page.getByLabel('Quantity').fill(quantity)
+  await page.getByLabel('Price each (€)').fill(price)
+  await page.getByRole('radio', { name: unit, exact: true }).check({ force: true })
+  await page.getByRole('button', { name: 'Save and add' }).click()
 }
 
-test('a won job: start the plan from its stages, add a new product, a tradesperson, got it, done', async ({
+test('a won job: start the plan, open a stage, add materials and a tradesperson, got it, done', async ({
   page,
 }) => {
   const world = await open(page, '/#/enquiries/e-plan01')
@@ -182,25 +199,35 @@ test('a won job: start the plan from its stages, add a new product, a tradespers
     page.getByRole('list', { name: 'The usual stages' }).getByRole('listitem'),
   ).toHaveText(['Strip out', 'First fix plumbing', 'Tiling', 'Sanitaryware', 'Painting and finish'])
   await shot(page, 'plan-start-390')
-  await page
-    .getByRole('region', { name: 'Actions' })
-    .getByRole('button', { name: 'Start the plan' })
-    .click()
-  await expect(stage(page, 'Tiling')).toBeVisible()
+  await startPlan(page)
   expect(world.rpcCalls.find((c) => c.name === 'start_job_plan')?.body).toEqual({
     p_enquiry_id: 'e-plan01',
   })
 
+  // The summary: Next up, one row per stage in job order, nothing editable on it.
+  await expect(page.getByRole('link', { name: /^Next up Strip out/ })).toBeVisible()
+  await expect(stageRows(page)).toHaveCount(5)
+  await expect(stageRow(page, 'Tiling')).toContainText('No one yet · No materials yet')
+  await expect(page.getByRole('combobox')).toHaveCount(0)
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  for (const box of await stageRows(page).all())
+    expect((await box.boundingBox())?.height).toBeGreaterThanOrEqual(72)
+  await expect(page.getByText('€0 in all · 0 of 0 got · 0 of 5 stages done')).toBeVisible()
+
+  // A stage's own screen, with an address of its own.
+  await openStage(page, 'Tiling')
+  await expect(page).toHaveURL(/#\/enquiries\/e-plan01\/plan\/stage-3$/)
+  await expect(page.getByText('Stage 3 of 5')).toBeVisible()
+
   // Search the product list as he types: the match first, then "Add … as new".
-  const tiling = stage(page, 'Tiling')
-  await tiling.getByLabel('Add item to Tiling').fill('grou')
-  await expect(tiling.getByRole('button', { name: /^Grout white/ })).toBeVisible()
-  await tiling.getByRole('button', { name: /^Grout white/ }).click()
+  await page.getByLabel('Add a material to Tiling').fill('grou')
+  await expect(page.getByRole('button', { name: /^Grout white/ })).toBeVisible()
+  await page.getByRole('button', { name: /^Grout white/ }).click()
   // The new line opens asking the quantity; Enter saves it.
-  await expect(tiling.getByLabel('Quantity')).toBeFocused()
-  await tiling.getByLabel('Quantity').fill('2')
-  await tiling.getByLabel('Quantity').press('Enter')
-  const items = tiling.getByRole('list', { name: 'Items for Tiling' })
+  await expect(page.getByLabel('Quantity')).toBeFocused()
+  await page.getByLabel('Quantity').fill('2')
+  await page.getByLabel('Quantity').press('Enter')
+  const items = page.getByRole('list', { name: 'Materials for Tiling' })
   await expect(items).toContainText('2 bag × €12')
 
   // A new product: quantity, price and unit (as chips); saved to the list and to the stage.
@@ -208,10 +235,8 @@ test('a won job: start the plan from its stages, add a new product, a tradespers
   await expect(items).toContainText('Wall tile white')
   await expect(items).toContainText('12.5 m2 × €24.50')
   await expect(items).toContainText('€306.25')
-  await expect(tiling).toContainText('2 items · 0 got · €330.25')
-  // At the top: what is left to get, and what is next.
-  await expect(page.getByText('To get: 2 items · €330.25')).toBeVisible()
-  await expect(page.getByText('Next: Strip out', { exact: true })).toBeVisible()
+  const materials = page.getByRole('region', { name: 'Materials' })
+  await expect(materials).toContainText('2 to get · €330.25')
   expect(world.rpcCalls.find((c) => c.name === 'add_product')?.body).toEqual({
     p_name: 'Wall tile white',
     p_unit: 'm2',
@@ -219,58 +244,97 @@ test('a won job: start the plan from its stages, add a new product, a tradespers
     p_supplier: '',
   })
 
-  // A tradesperson, added in place and given the stage.
-  await tiling.getByLabel('Tradesperson for Tiling').selectOption({ label: 'Add someone new…' })
-  await tiling.getByLabel('Name', { exact: true }).fill('Tom Sample')
-  await tiling.getByLabel('Trade (optional)').fill('Tiler')
-  await tiling.getByRole('button', { name: 'Save and assign' }).click()
-  await expect(tiling.getByLabel('Tradesperson for Tiling')).toHaveValue(/person-/)
-  await expect(tiling.getByLabel('Tradesperson for Tiling').locator('option:checked')).toHaveText(
-    'Tom Sample (Tiler)',
-  )
+  // Who: a row that opens the picker in a sheet; someone new is added there and assigned.
+  const who = page.getByRole('button', { name: /^Who No one yet/ })
+  expect((await who.boundingBox())?.height).toBeGreaterThanOrEqual(56)
+  await who.click()
+  const sheet = page.getByRole('dialog', { name: 'Who does Tiling?' })
+  await sheet.getByLabel('Tradesperson for Tiling').selectOption({ label: 'Add someone new…' })
+  await sheet.getByLabel('Name', { exact: true }).fill('Tom Sample')
+  await sheet.getByLabel('Trade (optional)').fill('Tiler')
+  await sheet.getByRole('button', { name: 'Save and assign' }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Who Tom Sample, Tiler/ })).toBeVisible()
 
   // Got it, and the stage done. Both ticks are 48px targets (the label around the box).
-  const gotIt = tiling
+  const gotIt = page
     .locator('label')
     .filter({ has: page.getByRole('checkbox', { name: 'Got it: Grout white' }) })
   const gotBox = await gotIt.boundingBox()
   expect(gotBox?.width).toBeGreaterThanOrEqual(48)
   expect(gotBox?.height).toBeGreaterThanOrEqual(48)
-  const doneBox = await tiling
+  const doneBox = await page
     .locator('label')
     .filter({ has: page.getByRole('checkbox', { name: /^Done/ }) })
     .boundingBox()
   expect(doneBox?.width).toBeGreaterThanOrEqual(48)
   expect(doneBox?.height).toBeGreaterThanOrEqual(48)
-  // Measured 2026-11-28: Got it 62 x 48, Done 60 x 48.
-  await tiling.getByRole('checkbox', { name: 'Got it: Grout white' }).check()
-  await expect(tiling).toContainText('2 items · 1 got')
-  await expect(page.getByText('To get: 1 item · €306.25')).toBeVisible()
-  // Show only these: what is still to get.
-  await page.getByRole('checkbox', { name: 'Show only these' }).check()
+  await page.getByRole('checkbox', { name: 'Got it: Grout white' }).check()
+  // A got item folds into "Got (1)" at the end.
   await expect(items).not.toContainText('Grout white')
-  await expect(stage(page, 'Strip out')).toHaveCount(0)
-  await page.getByRole('checkbox', { name: 'Show only these' }).uncheck()
-  await tiling.getByRole('checkbox', { name: /^Done/ }).check()
-  await expect(tiling.getByRole('checkbox', { name: /^Done/ })).toBeChecked()
+  await expect(page.getByText('Got (1)')).toBeVisible()
+  await expect(materials).toContainText('1 to get · €306.25')
+  await page.getByRole('checkbox', { name: /^Done/ }).check()
+  await expect(page.getByRole('checkbox', { name: /^Done/ })).toBeChecked()
   expect(world.rpcCalls.filter((c) => c.name === 'set_job_stage_done').map((c) => c.body)).toEqual([
-    { p_stage_id: expect.any(String), p_done: true },
+    { p_stage_id: 'stage-3', p_done: true },
   ])
-  await shot(page, 'plan-390')
+  await shot(page, 'plan-stage-390')
 
-  // Stages: add one, move it up, rename it.
+  // Previous and next at the foot.
+  const others = page.getByRole('navigation', { name: 'Other stages' })
+  await others.getByRole('link', { name: 'Next stage: Sanitaryware' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sanitaryware' })).toBeFocused()
+  await others.getByRole('link', { name: 'Previous stage: Tiling' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Tiling' })).toBeFocused()
+
+  // Back to the summary: the row says it is done, and by whom.
+  await page.getByRole('link', { name: 'Job plan', exact: true }).click()
+  // (The fake backend stamps the tick with Node's clock, so the date is not pinned.)
+  await expect(stageRow(page, 'Tiling')).toContainText(/Done \d{1,2} \w{3} · Tom Sample/)
+  await expect(page.getByRole('link', { name: /^Next up Strip out/ })).toBeVisible()
+  await expect(page.getByText('€330.25 in all · 1 of 2 got · 1 of 5 stages done')).toBeVisible()
+
+  // To get: only the item still to buy; one tap ticks it, with Undo.
+  await page.getByRole('link', { name: 'To get · 1' }).click()
+  await expect(page.getByText('1 item · €306.25')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tiling · Tom' })).toContainText('Wall tile white')
+  // (A click: the row leaves the list as it is ticked.)
+  await page.getByRole('checkbox', { name: 'Got it: Wall tile white' }).click()
+  await expect(page.getByText('Everything is got.')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Got it: Wall tile white' })).toBeVisible()
+  expect(
+    world.rpcCalls.filter((c) => c.name === 'set_job_material_got').map((c) => c.body),
+  ).toEqual([
+    { p_line_id: expect.any(String), p_got: true },
+    { p_line_id: expect.any(String), p_got: true },
+    { p_line_id: expect.any(String), p_got: false },
+  ])
+  await page.getByRole('link', { name: 'Stages', exact: true }).click()
+
+  // Stages: add one, then on its screen move it up and rename it, from the sheet.
+  await page.getByRole('button', { name: 'Add a stage' }).click()
   await page.getByLabel('Add a stage').fill('Snagging')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
-  const snag = stage(page, 'Snagging')
-  await snag.getByText('Change stage').click()
-  await snag.getByRole('button', { name: 'Move up' }).click()
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
-    'Strip out',
-    'First fix plumbing',
-    'Tiling',
-    'Sanitaryware',
-    'Snagging',
-    'Painting and finish',
+  await openStage(page, 'Snagging')
+  await page.getByRole('button', { name: /^Rename, move or remove/ }).click()
+  const change = page.getByRole('dialog', { name: 'Change Snagging' })
+  await change.getByRole('button', { name: 'Move up' }).click()
+  await expect(page.getByText('Stage 5 of 6')).toBeVisible()
+  await change.getByLabel('Stage name').fill('Snagging list')
+  await change.getByRole('button', { name: 'Rename' }).click()
+  await expect(page.getByRole('dialog', { name: 'Change Snagging list' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { level: 1, name: 'Snagging list' })).toBeVisible()
+  await page.getByRole('link', { name: 'Job plan', exact: true }).click()
+  await expect(stageRows(page)).toHaveText([
+    /^Strip out/,
+    /^First fix plumbing/,
+    /^Tiling/,
+    /^Sanitaryware/,
+    /^Snagging list/,
+    /^Painting and finish/,
   ])
 
   // Back on the enquiry: the fold's summary and the history.
@@ -295,18 +359,32 @@ test('a won job: start the plan from its stages, add a new product, a tradespers
   await expect(page.getByRole('region', { name: 'History' })).toContainText('Tiling done')
 })
 
+test('removing a stage from its screen goes back to the plan', async ({ page }) => {
+  const world = await open(page, '/#/enquiries/e-plan01/plan')
+  await startPlan(page)
+  await openStage(page, 'Sanitaryware')
+  await page.getByRole('button', { name: /^Rename, move or remove/ }).click()
+  await page.getByRole('button', { name: 'Remove stage' }).click()
+  await page.getByRole('button', { name: 'Remove the stage' }).click()
+  await expect(page).toHaveURL(/#\/enquiries\/e-plan01\/plan$/)
+  await expect(stageRows(page)).toHaveCount(4)
+  expect(world.rpcCalls.filter((c) => c.name === 'remove_job_stage')).toHaveLength(1)
+  // An old link to it says so.
+  await page.goto('/#/enquiries/e-plan01/plan/stage-4')
+  await expect(page.getByText('This stage is no longer in the plan.')).toBeVisible()
+})
+
 test('the product list grows: reuse a product on a second job after its usual price changed', async ({
   page,
 }) => {
   const world = await open(page, '/#/enquiries/e-plan01/plan')
-  await page
-    .getByRole('region', { name: 'Actions' })
-    .getByRole('button', { name: 'Start the plan' })
-    .click()
+  await startPlan(page)
+  await openStage(page, 'Tiling')
   await addNewProduct(page, 'Tiling', 'Wall tile white', '24.50', 'm2')
-  await expect(stage(page, 'Tiling')).toContainText('€24.50')
+  await expect(page.getByRole('list', { name: 'Materials for Tiling' })).toContainText('€24.50')
 
   // Settings > Product list: a new usual price for future jobs.
+  await page.getByRole('link', { name: 'Job plan', exact: true }).click()
   await page.getByRole('link', { name: 'Your product list' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Product list' })).toBeVisible()
   const list = page.getByRole('list', { name: 'Products' })
@@ -321,34 +399,43 @@ test('the product list grows: reuse a product on a second job after its usual pr
 
   // The second job: search, pick, and the new usual price.
   await page.goto('/#/enquiries/e-plan02/plan')
-  await page
-    .getByRole('region', { name: 'Actions' })
-    .getByRole('button', { name: 'Start the plan' })
-    .click()
-  const tiling = stage(page, 'Tiling')
-  await tiling.getByLabel('Add item to Tiling').fill('wall')
-  await tiling.getByRole('button', { name: /^Wall tile white/ }).click()
-  await tiling.getByLabel('Quantity').press('Enter')
-  await expect(tiling.getByRole('list', { name: 'Items for Tiling' })).toContainText('1 m2 × €26')
+  await startPlan(page)
+  await openStage(page, 'Tiling')
+  await page.getByLabel('Add a material to Tiling').fill('wall')
+  await page.getByRole('button', { name: /^Wall tile white/ }).click()
+  await page.getByLabel('Quantity').press('Enter')
+  await expect(page.getByRole('list', { name: 'Materials for Tiling' })).toContainText('1 m2 × €26')
   // No duplicate product was made.
   expect(world.rpcCalls.filter((c) => c.name === 'add_product')).toHaveLength(1)
 
   // The first job kept the price it was planned at.
-  await page.goto('/#/enquiries/e-plan01/plan')
-  await expect(stage(page, 'Tiling').getByRole('list', { name: 'Items for Tiling' })).toContainText(
+  await page.goto('/#/enquiries/e-plan01/plan/stage-3')
+  await expect(page.getByRole('list', { name: 'Materials for Tiling' })).toContainText(
     '1 m2 × €24.50',
   )
 })
 
-test('from 1024px the plan is one table; no plan before the job is won', async ({ page }) => {
+test('from 1024px: the stage list and the open stage side by side, and the Table tab; no plan before the job is won', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await open(page, '/#/enquiries/e-plan01/plan')
-  await page
-    .getByRole('region', { name: 'Actions' })
-    .getByRole('button', { name: 'Start the plan' })
-    .click()
+  await startPlan(page)
+  // The next stage up is open beside the list.
+  const pane = page.getByRole('region', { name: 'The open stage' })
+  await expect(pane.getByRole('heading', { level: 2, name: 'Strip out' })).toBeVisible()
+  await stageRow(page, 'Tiling').click()
+  await expect(page).toHaveURL(/plan\/stage-3$/)
+  await expect(stageRow(page, 'Tiling')).toHaveAttribute('aria-current', 'page')
+  await expect(pane.getByRole('heading', { level: 2, name: 'Tiling' })).toBeVisible()
+  await pane.getByLabel('Add a material to Tiling').fill('grout')
+  await pane.getByRole('button', { name: /^Grout white/ }).click()
+  await pane.getByLabel('Quantity').press('Enter')
+  await expect(stageRow(page, 'Tiling')).toContainText('1 to get · €12')
+  await shot(page, 'plan-1280')
+
+  await page.getByRole('link', { name: 'Table', exact: true }).click()
   const table = page.getByRole('table', { name: /The job plan/ })
-  await expect(table).toBeVisible()
   await expect(table.getByRole('columnheader')).toHaveText([
     'Stage',
     'Item',
@@ -359,11 +446,9 @@ test('from 1024px the plan is one table; no plan before the job is won', async (
     'Got it',
     'Tradesperson',
   ])
-  await table.getByLabel('Add item to Tiling').fill('grout')
-  await table.getByRole('button', { name: /^Grout white/ }).click()
   await expect(table.getByRole('row').filter({ hasText: 'Grout white' })).toContainText('€12')
   await expect(table.getByRole('row').filter({ hasText: 'Job total' })).toContainText('€12')
-  await shot(page, 'plan-1280')
+  await shot(page, 'plan-table-1280')
 
   await page.goto('/#/enquiries/e-open01/plan')
   await expect(page.getByText('A plan starts once the job is won.')).toBeVisible()
@@ -404,32 +489,29 @@ test('the catalogue: search in any word order, his own first, the supplier and i
   await installFakeStaff(page, world)
   await page.goto('/#/enquiries/e-plan01/plan')
   await signIn(page, 'staff@example.com', 'another long password')
-  await page
-    .getByRole('region', { name: 'Actions' })
-    .getByRole('button', { name: 'Start the plan' })
-    .click()
+  await startPlan(page)
 
   // Used on a job comes first: put the lime on Strip out.
-  const strip = stage(page, 'Strip out')
-  await strip.getByLabel('Add item to Strip out').fill('lime')
-  await strip.getByRole('button', { name: /^Hydrated Lime 25Kg/ }).click()
-  await strip.getByLabel('Quantity').press('Enter')
-  await expect(strip.getByRole('list', { name: 'Items for Strip out' })).toContainText(
+  await openStage(page, 'Strip out')
+  await page.getByLabel('Add a material to Strip out').fill('lime')
+  await page.getByRole('button', { name: /^Hydrated Lime 25Kg/ }).click()
+  await page.getByLabel('Quantity').press('Enter')
+  await expect(page.getByRole('list', { name: 'Materials for Strip out' })).toContainText(
     '1 each × €13.75',
   )
 
   // "cement white": words in any order; his own first, then the catalogue, which says where from.
-  const tiling = stage(page, 'Tiling')
-  await tiling.getByLabel('Add item to Tiling').fill('cement white')
-  const matches = tiling.getByRole('list', { name: 'Matches for cement white' })
+  await page.goto('/#/enquiries/e-plan01/plan/stage-3')
+  await page.getByLabel('Add a material to Tiling').fill('cement white')
+  const matches = page.getByRole('list', { name: 'Matches for cement white' })
   await expect(matches.getByRole('button')).toHaveText([
     /^White cement.*€11\.50 \/ bag/,
     /^O'Brien Premium White Cement 25kg Bag.*Building > Cement.*€12\.80 inc VAT · Goodwins/,
     'Add “cement white” as new',
   ])
-  await tiling.getByLabel('Add item to Tiling').fill('lime')
+  await page.getByLabel('Add a material to Tiling').fill('lime')
   await expect(
-    tiling.getByRole('list', { name: 'Matches for lime' }).getByRole('button').first(),
+    page.getByRole('list', { name: 'Matches for lime' }).getByRole('button').first(),
   ).toContainText('Used before')
   await shot(page, 'plan-catalogue-search-390')
 
@@ -464,20 +546,130 @@ test('typing the next item while one is going in is never wiped', async ({ page 
   const world = await open(page, '/#/enquiries/e-plan01/plan')
   // A slow save, so the typing lands while the item is still going in.
   world.planLineDelayMs = 1500
-  await page
-    .getByRole('region', { name: 'Actions' })
-    .getByRole('button', { name: 'Start the plan' })
-    .click()
-  const tiling = stage(page, 'Tiling')
-  const box = tiling.getByLabel('Add item to Tiling')
+  await startPlan(page)
+  await openStage(page, 'Tiling')
+  const box = page.getByLabel('Add a material to Tiling')
   await box.fill('grout')
-  await tiling.getByRole('button', { name: /^Grout white/ }).click()
+  await page.getByRole('button', { name: /^Grout white/ }).click()
   // Straight on, with no wait for the save.
   await box.pressSequentially('wall t')
-  await expect(tiling.getByRole('list', { name: 'Items for Tiling' })).toContainText('Grout white')
+  await expect(page.getByRole('list', { name: 'Materials for Tiling' })).toContainText(
+    'Grout white',
+  )
   await expect(box).toHaveValue('wall t')
   // He went on typing, so the new line does not take the focus from him.
   await expect(box).toBeFocused()
-  await expect(tiling.getByLabel('Quantity')).not.toBeFocused()
+  await expect(page.getByLabel('Quantity')).not.toBeFocused()
   expect(world.rpcCalls.filter((c) => c.name === 'add_job_material')).toHaveLength(1)
+})
+
+/** A bathroom under way, as in the review's mock: six stages, four people, 18 materials, 6 got. */
+function seedUnderWay(world: StaffWorld) {
+  const person = (id: string, name: string, trade: string) => ({
+    id,
+    name,
+    trade,
+    phone: null,
+    archived_at: null,
+  })
+  world.tables.tradespeople = [
+    person('p-mick', 'Mick Example', 'Labourer'),
+    person('p-pat', 'Pat Example', 'Plumber'),
+    person('p-liam', 'Liam Sample', 'Electrician'),
+    person('p-tom', 'Tom Sample', 'Tiler'),
+  ]
+  const stages: [string, string | null, string | null][] = [
+    ['Strip out', 'p-mick', '2026-11-27T10:00:00Z'],
+    ['First fix plumbing', 'p-pat', null],
+    ['First fix electrics', 'p-liam', null],
+    ['Tiling', 'p-tom', null],
+    ['Sanitaryware', 'p-pat', null],
+    ['Painting and finish', null, null],
+  ]
+  world.tables.job_stages = stages.map(([name, who, done], i) => ({
+    id: `s-${i + 1}`,
+    enquiry_id: 'e-plan01',
+    name,
+    position: i + 1,
+    done_at: done,
+    tradesperson_id: who,
+  }))
+  const lines: [number, string, number, string, number, boolean][] = [
+    [1, 'Skip hire', 1, 'each', 26000, true],
+    [1, 'Rubble sacks', 2, 'box', 1800, true],
+    [1, 'Dust sheets', 4, 'each', 450, true],
+    [2, 'Push-fit elbow 15mm', 10, 'each', 210, false],
+    [2, 'Isolation valve 15mm', 4, 'each', 450, false],
+    [2, 'Waste pipe 40mm', 2, 'length', 900, false],
+    [2, 'Pipe clips 15mm', 1, 'bag', 600, true],
+    [3, 'Extractor fan 100mm', 1, 'each', 6500, false],
+    [3, 'Twin and earth 1.5mm', 1, 'box', 5200, false],
+    [4, 'Floor tile grey', 4.5, 'm2', 3800, false],
+    [4, 'Tile adhesive', 6, 'bag', 1850, false],
+    [4, 'Grout white', 3, 'bag', 1200, false],
+    [4, 'Tile trim', 8, 'length', 650, true],
+    [5, 'Toilet close coupled', 1, 'each', 24000, false],
+    [5, 'Vanity unit 600', 1, 'each', 31000, false],
+    [5, 'Mixer tap', 1, 'each', 8900, true],
+    [6, 'Emulsion white', 2, 'tin', 3400, false],
+    [6, 'Caulk', 2, 'each', 650, false],
+  ]
+  world.tables.job_materials = lines.map(([stage, name, qty, unit, price, got], i) => ({
+    id: `m-${i + 1}`,
+    enquiry_id: 'e-plan01',
+    stage_id: `s-${stage}`,
+    product_id: null,
+    name,
+    quantity: qty,
+    unit,
+    price_cents: price,
+    got_at: got ? '2026-11-27T12:00:00Z' : null,
+    position: i + 1,
+  }))
+}
+
+test('a job under way at 390 x 844: every stage on one screen, To get, and a stage', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const world = staffWorld()
+  seed(world)
+  seedUnderWay(world)
+  await page.clock.setFixedTime(new Date(NOW))
+  await installFakeStaff(page, world)
+  await page.goto('/#/enquiries/e-plan01/plan')
+  await signIn(page, 'staff@example.com', 'another long password')
+
+  await expect(page.getByRole('link', { name: /^Next up First fix plumbing/ })).toContainText(
+    'Pat Example, Plumber · 3 to get',
+  )
+  await expect(stageRow(page, 'Strip out')).toContainText('Done 27 Nov · Mick Example')
+  await expect(stageRow(page, 'Tiling')).toContainText('Tom · 3 to get')
+  await expect(stageRow(page, 'Painting and finish')).toContainText('No one yet · 2 to get')
+  await expect(page.getByText('6 of 18 got · 1 of 6 stages done')).toBeVisible()
+  // The last stage row is on the first screen with no scroll.
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await shot(page, 'plan-stages-390')
+  const dir = process.env.SCREENSHOTS_DIR
+  if (dir) await page.screenshot({ path: `${dir}/plan-stages-390.fold.png` })
+  const last = await stageRow(page, 'Painting and finish').boundingBox()
+  expect((last?.y ?? 9999) + (last?.height ?? 0)).toBeLessThanOrEqual(844)
+
+  await page.getByRole('link', { name: 'To get · 12' }).click()
+  await expect(page.getByText('12 items')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    'First fix plumbing · Pat',
+    'First fix electrics · Liam',
+    'Tiling · Tom',
+    'Sanitaryware · Pat',
+    'Painting and finish',
+  ])
+  await shot(page, 'plan-toget-390')
+
+  await page.getByRole('link', { name: 'Stages', exact: true }).click()
+  await openStage(page, 'First fix plumbing')
+  await expect(page.getByText('Stage 2 of 6')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Materials' })).toContainText('3 to get · €57')
+  await expect(page.getByText('Got (1)')).toBeVisible()
+  await shot(page, 'plan-stage-under-way-390')
 })

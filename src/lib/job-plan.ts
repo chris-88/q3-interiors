@@ -173,5 +173,79 @@ export function nextStageLine(stages: PlanStage[], people: Tradesperson[]) {
   return `Next: ${next.name}${name}`
 }
 
+// ---------------------------------------------------------------------------------------------
+// The plan's summary (UX review 5): one row per stage, the next stage up, what is left to get.
+// ---------------------------------------------------------------------------------------------
+
+/** done (ticked), now (the first stage not done), later (the rest still to come). */
+export type StageStatus = 'done' | 'now' | 'later'
+
+export type StageSummary = {
+  stage: PlanStage
+  /** 1-based place in the job ("2 of 6"). */
+  place: number
+  status: StageStatus
+  who: Tradesperson | null
+  lines: PlanLine[]
+  totals: StageTotals
+  left: { items: number; cents: number }
+}
+
+/** Every stage in job order with its status, its tradesperson, its lines and what is left. */
+export function stageSummaries(
+  stages: PlanStage[],
+  lines: PlanLine[],
+  people: Tradesperson[],
+): StageSummary[] {
+  let nowFound = false
+  return planByStage(stages, lines).map(({ stage, lines: own, totals }, n) => {
+    let status: StageStatus = 'done'
+    if (!stage.done_at) {
+      status = nowFound ? 'later' : 'now'
+      nowFound = true
+    }
+    return {
+      stage,
+      place: n + 1,
+      status,
+      who: people.find((p) => p.id === stage.tradesperson_id) ?? null,
+      lines: own,
+      totals,
+      left: toGet(own),
+    }
+  })
+}
+
+/** "Pat Example, Plumber", or the name alone. */
+export const whoText = (p: Pick<Tradesperson, 'name' | 'trade'>) =>
+  p.trade ? `${p.name}, ${p.trade}` : p.name
+
+/** "Pat" from "Pat Example". */
+export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? name
+
+/**
+ * What a stage holds, after the person: "3 to get · €141", "All got · €141" or "No materials yet".
+ * A done stage reads "Done 27 Nov" (the date given already formatted).
+ */
+export function stageHoldsLine(s: Pick<StageSummary, 'totals' | 'left'>): string {
+  if (s.totals.items === 0) return 'No materials yet'
+  const cost = formatCents(s.totals.cents)
+  return s.left.items > 0 ? `${s.left.items} to get · ${cost}` : `All got · ${cost}`
+}
+
+/** The foot of the summary: "€1,986 in all · 6 of 18 got · 1 of 6 stages done". */
+export function planFootLine(stages: PlanStage[], lines: PlanLine[]): string {
+  const all = totalsOf(lines)
+  const done = stages.filter((s) => s.done_at).length
+  return `${formatCents(all.cents)} in all · ${all.got} of ${all.items} got · ${done} of ${stages.length} stages done`
+}
+
+/** The To get list: stages in job order with only their lines not yet got; empty stages left out. */
+export function toGetGroups(summaries: StageSummary[], hidden: ReadonlySet<string> = new Set()) {
+  return summaries
+    .map((s) => ({ ...s, lines: s.lines.filter((l) => !l.got_at && !hidden.has(l.id)) }))
+    .filter((s) => s.lines.length > 0)
+}
+
 /** The units offered as chips (so "m2" and "sqm" do not split); anything else is typed. */
 export const UNITS = ['each', 'm2', 'm', 'bag', 'box', 'length', 'tin'] as const

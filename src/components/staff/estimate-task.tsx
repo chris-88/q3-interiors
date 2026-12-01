@@ -2,7 +2,7 @@
 // (price, plus or minus as chips, the tick-list, a note, the live range on one line), step 2
 // "Check and send" with the exact email and one button that names the person. The draft is kept
 // on this device until it is sent.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useBusinessDetails } from '@/api/business'
 import type { EnquiryDetail } from '@/api/enquiries'
@@ -92,7 +92,12 @@ export function EstimateTask({
   const kept = draftHasContent(values, START)
 
   // Kept on this device as it is typed, until it is sent.
+  // Once sent, never written again: the refetch after a send changes `base` (the new estimate is
+  // now the current one) before this screen unmounts, and saving then would bring the draft back
+  // as if it had been started on the estimate just sent.
+  const sent = useRef(false)
   useEffect(() => {
+    if (sent.current) return
     if (kept) writeDraft('estimate', enquiry.id, base, values)
     else clearDraft('estimate', enquiry.id)
   }, [kept, values, enquiry.id, base])
@@ -161,6 +166,7 @@ export function EstimateTask({
       },
       {
         onSuccess: () => {
+          sent.current = true
           clearDraft('estimate', enquiry.id)
           navigate(`/enquiries/${enquiry.id}`, {
             replace: true,

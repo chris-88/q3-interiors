@@ -2,7 +2,7 @@
 // what is and is not included, a note, the deposit), step 2 "Check and send" with the document
 // exactly as it goes out and one button that names the person. The draft is kept on this device
 // until it is sent.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useBusinessDetails } from '@/api/business'
 import type { EnquiryDetail } from '@/api/enquiries'
@@ -84,7 +84,12 @@ export function QuoteTask({
   const first = (text(enquiry.answers.name) ?? '').split(/\s+/)[0] || 'them'
   const kept = draftHasContent(values, start)
 
+  // Once sent, never written again: the refetch after a send changes `base` (the new quote is
+  // now the current one) before this screen unmounts, and saving then would bring the draft back
+  // as if it had been started on the quote just sent.
+  const sent = useRef(false)
   useEffect(() => {
+    if (sent.current) return
     if (kept) writeDraft('quote', enquiry.id, base, values)
     else clearDraft('quote', enquiry.id)
   }, [kept, values, enquiry.id, base])
@@ -150,6 +155,7 @@ export function QuoteTask({
       },
       {
         onSuccess: () => {
+          sent.current = true
           clearDraft('quote', enquiry.id)
           navigate(`/enquiries/${enquiry.id}`, {
             replace: true,

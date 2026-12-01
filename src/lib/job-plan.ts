@@ -180,6 +180,16 @@ export function nextStageLine(stages: PlanStage[], people: Tradesperson[]) {
 /** done (ticked), now (the first stage not done), later (the rest still to come). */
 export type StageStatus = 'done' | 'now' | 'later'
 
+/** A step within a stage: a line of work and a tick (release 2). */
+export type PlanStep = {
+  id: string
+  stage_id: string
+  text: string
+  position: number
+  done_at: string | null
+  done_by_name: string | null
+}
+
 export type StageSummary = {
   stage: PlanStage
   /** 1-based place in the job ("2 of 6"). */
@@ -189,6 +199,43 @@ export type StageSummary = {
   lines: PlanLine[]
   totals: StageTotals
   left: { items: number; cents: number }
+  /** Open steps first, then the ticked ones, each in their own order. */
+  steps: PlanStep[]
+  stepsDone: number
+}
+
+/** A stage's steps as shown: the open ones in order, then the ticked ones below them. */
+export function orderSteps(steps: PlanStep[]): PlanStep[] {
+  const byPos = [...steps].sort((a, b) => a.position - b.position)
+  return [...byPos.filter((s) => !s.done_at), ...byPos.filter((s) => s.done_at)]
+}
+
+/** "1/4 steps" on a stage row, or "no steps yet". */
+export const stepsShort = (s: Pick<StageSummary, 'steps' | 'stepsDone'>) =>
+  s.steps.length ? `${s.stepsDone}/${s.steps.length} steps` : 'no steps yet'
+
+/** "1 of 4 steps" on the Next up card, or nothing when there are none. */
+export const stepsLong = (s: Pick<StageSummary, 'steps' | 'stepsDone'>) =>
+  s.steps.length ? `${s.stepsDone} of ${s.steps.length} steps` : null
+
+export type StageTemplate = { project_type: string | null; name: string; steps: string[] }
+
+/**
+ * The usual steps for a stage, by its name (any case) from the job type's templates first, else
+ * any template with that name; none for a stage he named himself. Steps already on the stage are
+ * left out.
+ */
+export function suggestedSteps(
+  templates: StageTemplate[],
+  stageName: string,
+  projectType: string | null,
+  have: Pick<PlanStep, 'text'>[] = [],
+): string[] {
+  const name = stageName.trim().toLowerCase()
+  const same = templates.filter((t) => t.name.trim().toLowerCase() === name && t.steps.length)
+  const pick = same.find((t) => t.project_type === projectType) ?? same[0]
+  const taken = new Set(have.map((h) => h.text.trim().toLowerCase()))
+  return (pick?.steps ?? []).filter((s) => !taken.has(s.trim().toLowerCase()))
 }
 
 /** Every stage in job order with its status, its tradesperson, its lines and what is left. */
@@ -196,6 +243,7 @@ export function stageSummaries(
   stages: PlanStage[],
   lines: PlanLine[],
   people: Tradesperson[],
+  steps: PlanStep[] = [],
 ): StageSummary[] {
   let nowFound = false
   return planByStage(stages, lines).map(({ stage, lines: own, totals }, n) => {
@@ -212,6 +260,8 @@ export function stageSummaries(
       lines: own,
       totals,
       left: toGet(own),
+      steps: orderSteps(steps.filter((x) => x.stage_id === stage.id)),
+      stepsDone: steps.filter((x) => x.stage_id === stage.id && x.done_at).length,
     }
   })
 }

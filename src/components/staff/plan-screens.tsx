@@ -2,11 +2,22 @@
 // up card and one row per stage, nothing editable) or To get (what is still to buy, one tap to
 // tick, with Undo). Each stage has its own screen at `#/enquiries/:id/plan/:stage`: Done, Who,
 // Materials, previous and next; rename, move and remove sit in a sheet. From 1024px the stage
-// list and the open stage are side by side, and the whole plan is also a Table tab.
-import { useEffect, useState } from 'react'
+// list and the open stage are side by side, and the whole plan is also a Table tab. Release 2:
+// each stage holds Steps (a tick-list of what has to be done), with the usual steps offered.
+import { useEffect, useId, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { Check, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
-import { useLineGot, type JobPlan } from '@/api/job-plan'
+import { Check, ChevronLeft, ChevronRight, MoreHorizontal, Pencil } from 'lucide-react'
+import {
+  useAddSteps,
+  useLineGot,
+  useMoveStep,
+  useRemoveStep,
+  useRenameStep,
+  useStageDone,
+  useStepDone,
+  useTemplateSteps,
+  type JobPlan,
+} from '@/api/job-plan'
 import {
   AddItem,
   AddStage,
@@ -20,7 +31,9 @@ import {
   useWide,
   type Opened,
 } from '@/components/staff/job-plan'
+import { Confirm } from '@/components/staff/confirm'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { formatDayMonth } from '@/lib/format'
 import {
@@ -31,8 +44,12 @@ import {
   quantityText,
   stageHoldsLine,
   stageSummaries,
+  stepsLong,
+  stepsShort,
+  suggestedSteps,
   toGetGroups,
   whoText,
+  type PlanStep,
   type StageSummary,
   type Tradesperson,
 } from '@/lib/job-plan'
@@ -41,6 +58,8 @@ type Props = {
   enquiryId: string
   plan: JobPlan
   people: Tradesperson[]
+  /** The enquiry's job type, for the usual steps. */
+  projectType?: string | null
 }
 
 export const planPath = (enquiryId: string) => `/enquiries/${enquiryId}/plan`
@@ -85,7 +104,7 @@ function StageLine({ s }: { s: StageSummary }) {
   return (
     <>
       {s.who ? firstNameOf(s.who.name) : <span className="text-destructive">No one yet</span>}
-      {` · ${stageHoldsLine(s)}`}
+      {` · ${stepsShort(s)} · ${stageHoldsLine(s)}`}
     </>
   )
 }
@@ -107,7 +126,7 @@ function NextUp({ enquiryId, summaries }: { enquiryId: string; summaries: StageS
       </span>
       <span className="text-muted-foreground text-sm">
         {next.who ? whoText(next.who) : <span className="text-destructive">No one yet</span>}
-        {` · ${stageHoldsLine(next)}`}
+        {` · ${[stepsLong(next), stageHoldsLine(next)].filter(Boolean).join(' · ')}`}
       </span>
     </Link>
   )
@@ -290,6 +309,323 @@ function ToGetList({ enquiryId, summaries }: { enquiryId: string; summaries: Sta
 }
 
 // ---------------------------------------------------------------------------------------------
+// Steps: what has to be done in a stage. One tap ticks; ticked steps drop below the open ones.
+// ---------------------------------------------------------------------------------------------
+
+/** A step's text as the server takes it: tidied, 2 to 120 characters. */
+const tidyStep = (t: string) => t.trim().replace(/\s+/g, ' ')
+const stepProblem = (t: string) =>
+  t.length < 2
+    ? 'Write the step, for example "Water off and drained down".'
+    : t.length > 120
+      ? 'Keep a step to 120 characters.'
+      : null
+
+function StepRow({
+  enquiryId,
+  step,
+  first,
+  last,
+}: {
+  enquiryId: string
+  step: PlanStep
+  first: boolean
+  last: boolean
+}) {
+  const id = useId()
+  const done = useStepDone(enquiryId)
+  const rename = useRenameStep(enquiryId)
+  const move = useMoveStep(enquiryId)
+  const remove = useRemoveStep(enquiryId)
+  // Shown at once; the saved value takes over once the plan is read again.
+  const [want, setWant] = useState<boolean | null>(null)
+  const checked = want ?? !!step.done_at
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(step.text)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [removing, setRemoving] = useState(false)
+  useEffect(() => {
+    if (editing) document.getElementById(`${id}-text`)?.focus()
+  }, [editing, id])
+  if (removing)
+    return (
+      <li className="border-t py-2">
+        <Confirm
+          question={`Remove the step "${step.text}"?`}
+          confirm="Remove it"
+          danger
+          pending={remove.isPending}
+          pendingLabel="Removing…"
+          error={remove.isError ? 'Not saved. Try again.' : null}
+          onConfirm={() =>
+            remove.mutateAsync(step.id).then(
+              () => undefined,
+              () => undefined,
+            )
+          }
+          onCancel={() => setRemoving(false)}
+        />
+      </li>
+    )
+  if (editing)
+    return (
+      <li className="border-t py-2">
+        <form
+          noValidate
+          className="flex flex-col gap-2 rounded-md border p-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const t = tidyStep(text)
+            const p = stepProblem(t)
+            if (p) return setProblem(p)
+            setProblem(null)
+            rename.mutate({ stepId: step.id, text: t }, { onSuccess: () => setEditing(false) })
+          }}
+        >
+          <label htmlFor={`${id}-text`} className="text-sm">
+            Step
+          </label>
+          <Input
+            id={`${id}-text`}
+            className="h-12 text-base"
+            maxLength={120}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          {problem && (
+            <p role="alert" className="text-destructive text-sm">
+              {problem}
+            </p>
+          )}
+          <Err show={rename.isError || move.isError} />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              variant="outline"
+              className="h-12 px-5"
+              disabled={rename.isPending}
+            >
+              {rename.isPending ? 'Saving…' : 'Save'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12"
+              disabled={first || move.isPending}
+              onClick={() => move.mutate({ stepId: step.id, by: -1 })}
+            >
+              Move up
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12"
+              disabled={last || move.isPending}
+              onClick={() => move.mutate({ stepId: step.id, by: 1 })}
+            >
+              Move down
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-12"
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-destructive h-12"
+              onClick={() => setRemoving(true)}
+            >
+              Remove
+            </Button>
+          </div>
+        </form>
+      </li>
+    )
+  return (
+    <li className="flex items-center gap-1 border-t">
+      <label className="hover:bg-soft flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md py-1 pr-1">
+        <input
+          type="checkbox"
+          className="size-5 shrink-0"
+          checked={checked}
+          onChange={(e) => {
+            setWant(e.target.checked)
+            done.mutate(
+              { stepId: step.id, done: e.target.checked },
+              { onSettled: () => setWant(null) },
+            )
+          }}
+        />
+        <span className={`break-words ${checked ? 'text-muted-foreground line-through' : ''}`}>
+          {step.text}
+        </span>
+        {done.isError && (
+          <span role="alert" className="text-destructive shrink-0 text-xs">
+            Not saved
+          </span>
+        )}
+      </label>
+      <Button
+        variant="ghost"
+        className="text-muted-foreground size-12 shrink-0 px-0"
+        aria-label={`Change step: ${step.text}`}
+        onClick={() => {
+          setText(step.text)
+          setEditing(true)
+        }}
+      >
+        <Pencil className="size-4" aria-hidden="true" />
+      </Button>
+    </li>
+  )
+}
+
+function StageSteps({
+  enquiryId,
+  s,
+  projectType,
+  H,
+}: {
+  enquiryId: string
+  s: StageSummary
+  projectType: string | null
+  H: 'h2' | 'h3'
+}) {
+  const id = useId()
+  const { stage, steps, stepsDone } = s
+  const templates = useTemplateSteps()
+  const add = useAddSteps(enquiryId)
+  const markDone = useStageDone(enquiryId)
+  const [text, setText] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  // The usual steps not yet on the stage, offered while every step on it came from them (so he can
+  // tap them one by one); once he writes his own, the stage is his and they go.
+  const allUsual = templates.data ? suggestedSteps(templates.data, stage.name, projectType) : []
+  const known = new Set(allUsual.map((u) => u.toLowerCase()))
+  const usual =
+    templates.data && steps.every((x) => known.has(x.text.trim().toLowerCase()))
+      ? suggestedSteps(templates.data, stage.name, projectType, steps)
+      : []
+  const open = steps.filter((x) => !x.done_at)
+  const ticked = steps.filter((x) => x.done_at)
+  const allDone = steps.length > 0 && stepsDone === steps.length
+  const rows = (list: PlanStep[]) =>
+    list.map((x, n) => (
+      <StepRow
+        key={x.id}
+        enquiryId={enquiryId}
+        step={x}
+        first={n === 0}
+        last={n === list.length - 1}
+      />
+    ))
+  return (
+    <section aria-labelledby={`steps-${stage.id}`} className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <H id={`steps-${stage.id}`} className="text-lg font-medium">
+          Steps
+        </H>
+        {steps.length > 0 && (
+          <span className="text-muted-foreground text-sm">
+            {stepsDone} of {steps.length} done
+          </span>
+        )}
+      </div>
+      {steps.length > 0 && (
+        <ul aria-label={`Steps for ${stage.name}`} className="flex flex-col">
+          {rows(open)}
+          {rows(ticked)}
+        </ul>
+      )}
+      {allDone && !stage.done_at && (
+        <div className="bg-soft flex flex-col gap-2 rounded-md p-3">
+          <p>All steps done. Mark the stage done?</p>
+          <Button
+            variant="outline"
+            className="h-12 self-start px-5"
+            disabled={markDone.isPending}
+            onClick={() => markDone.mutate({ stageId: stage.id, done: true })}
+          >
+            Mark {stage.name} done
+          </Button>
+          <Err show={markDone.isError} />
+        </div>
+      )}
+      {usual.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-muted-foreground text-sm">
+            Usual steps for {stage.name}. Nothing is added until you tap.
+          </p>
+          <ul aria-label={`Usual steps for ${stage.name}`} className="flex flex-wrap gap-2">
+            {usual.map((u) => (
+              <li key={u}>
+                <button
+                  type="button"
+                  className="border-edge hover:bg-soft min-h-12 rounded-full border border-dashed px-4 text-left"
+                  disabled={add.isPending}
+                  onClick={() => add.mutate({ stageId: stage.id, texts: [u] })}
+                >
+                  <span aria-hidden="true">+ </span>
+                  {u}
+                  <span className="sr-only"> (add this step)</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <Button
+            className="h-12 self-stretch"
+            disabled={add.isPending}
+            onClick={() => add.mutate({ stageId: stage.id, texts: usual })}
+          >
+            Add all {usual.length}
+          </Button>
+        </div>
+      )}
+      {templates.isError && steps.length === 0 && (
+        <p className="text-muted-foreground text-sm">Could not load the usual steps.</p>
+      )}
+      <form
+        noValidate
+        className="flex flex-col gap-1"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const t = tidyStep(text)
+          const p = stepProblem(t)
+          if (p) return setProblem(p)
+          setProblem(null)
+          // Enter adds it and keeps the box open for the next one.
+          add.mutate({ stageId: stage.id, texts: [t] }, { onSuccess: () => setText('') })
+        }}
+      >
+        <label htmlFor={`${id}-new`} className="sr-only">
+          Add a step to {stage.name}
+        </label>
+        <Input
+          id={`${id}-new`}
+          className="h-12 text-base"
+          autoComplete="off"
+          enterKeyHint="enter"
+          maxLength={120}
+          placeholder="+ Add a step"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        {problem && (
+          <p role="alert" className="text-destructive text-sm">
+            {problem}
+          </p>
+        )}
+        <Err show={add.isError} />
+      </form>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
 // One stage: Done, Who, Materials, previous and next; rename, move and remove in a sheet
 // ---------------------------------------------------------------------------------------------
 
@@ -297,6 +633,7 @@ export function StageDetail({
   enquiryId,
   plan,
   people,
+  projectType = null,
   stageId,
   headed = false,
 }: Props & {
@@ -308,7 +645,7 @@ export function StageDetail({
   const [opened, setOpened] = useState<Opened>(null)
   const [who, setWho] = useState(false)
   const [menu, setMenu] = useState(false)
-  const summaries = stageSummaries(plan.stages, plan.lines, people)
+  const summaries = stageSummaries(plan.stages, plan.lines, people, plan.steps)
   const s = summaries.find((x) => x.stage.id === stageId)
   if (!s)
     return (
@@ -374,6 +711,8 @@ export function StageDetail({
           <ChevronRight className="size-4" aria-hidden="true" />
         </span>
       </button>
+
+      <StageSteps enquiryId={enquiryId} s={s} projectType={projectType} H={H} />
 
       <section aria-labelledby={`materials-${stage.id}`} className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
@@ -522,12 +861,18 @@ function Tabs({ tab, wide, toGetCount }: { tab: Tab; wide: boolean; toGetCount: 
 }
 
 /** The started plan: Stages or To get (and Table from 1024px); from 1024px the open stage beside. */
-export function PlanView({ enquiryId, plan, people, stageId }: Props & { stageId?: string }) {
+export function PlanView({
+  enquiryId,
+  plan,
+  people,
+  projectType = null,
+  stageId,
+}: Props & { stageId?: string }) {
   const wide = useWide()
   const [params] = useSearchParams()
   const asked = params.get('tab')
   const tab: Tab = asked === 'toget' ? 'toget' : asked === 'table' && wide ? 'table' : 'stages'
-  const summaries = stageSummaries(plan.stages, plan.lines, people)
+  const summaries = stageSummaries(plan.stages, plan.lines, people, plan.steps)
   const toGetCount = plan.lines.filter((l) => !l.got_at).length
   const selected =
     stageId ??
@@ -551,6 +896,7 @@ export function PlanView({ enquiryId, plan, people, stageId }: Props & { stageId
                 enquiryId={enquiryId}
                 plan={plan}
                 people={people}
+                projectType={projectType}
                 stageId={selected}
                 headed
               />

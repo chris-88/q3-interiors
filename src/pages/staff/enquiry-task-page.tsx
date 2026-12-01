@@ -128,6 +128,7 @@ function PlanTask({ enquiry, stageId }: { enquiry: EnquiryDetail; stageId?: stri
           enquiryId={enquiry.id}
           plan={plan.data}
           people={people.data}
+          projectType={projectType}
           stageId={stageId}
         />
       </TaskFrame>
@@ -211,7 +212,13 @@ function PlanTask({ enquiry, stageId }: { enquiry: EnquiryDetail; stageId?: stri
           <PlanLists />
         </div>
       ) : (
-        <PlanView enquiryId={enquiry.id} plan={plan.data} people={people.data} stageId={stageId} />
+        <PlanView
+          enquiryId={enquiry.id}
+          plan={plan.data}
+          people={people.data}
+          projectType={projectType}
+          stageId={stageId}
+        />
       )}
     </TaskFrame>
   )

@@ -1,4 +1,4 @@
--- The job plan (stages, materials, product list, tradespeople): staff-only access, the write
+-- The job plan (stages, steps, materials, product list, tradespeople): staff-only access, the write
 -- functions' rules, the price snapshot, and the plan going with its enquiry. One transaction,
 -- always rolled back.
 begin;
@@ -77,6 +77,9 @@ select pg_temp.expect_error('select * from public.job_materials', '42501');
 select pg_temp.expect_error('select * from public.products', '42501');
 select pg_temp.expect_error('select * from public.tradespeople', '42501');
 select pg_temp.expect_error('select * from public.stage_templates', '42501');
+select pg_temp.expect_error('select * from public.job_steps', '42501');
+select pg_temp.expect_error('select public.add_job_step(gen_random_uuid(), ''Anon step'')', '42501');
+select pg_temp.expect_error('select public.set_job_step_done(gen_random_uuid(), true)', '42501');
 select pg_temp.expect_error(format('select public.start_job_plan(%L)', pg_temp.id('won')), '42501');
 select pg_temp.expect_error('select public.add_product(''Anon product'', ''each'', 100, null)', '42501');
 reset role;
@@ -89,6 +92,7 @@ select pg_temp.expect_error(format('select public.start_job_plan(%L)', pg_temp.i
 select pg_temp.as_user('00000000-0000-4000-8000-000000000eb2');
 select pg_temp.expect_error(format('select public.start_job_plan(%L)', pg_temp.id('won')), '42501');
 select pg_temp.expect_error('select public.add_tradesperson(''Off Person'', null, null)', '42501');
+select pg_temp.expect_error('select public.add_job_step(gen_random_uuid(), ''Off step'')', '42501');
 
 -- Staff: a plan only on a won job; from the job type's template, once.
 select pg_temp.as_user('00000000-0000-4000-8000-000000000eb1');
@@ -169,9 +173,53 @@ select public.remove_job_material(pg_temp.id('line2'));
 select pg_temp.expect_error(format('select public.remove_job_material(%L)', pg_temp.id('line2')), 'P0002');
 select pg_temp.expect_error('update public.products set price_cents = 1', '42501');
 
+-- Steps: added at the end (one, or several in order), tidied, 2 to 120 characters; renamed, moved
+-- within their stage, ticked with who ticked, removed. Writes only through the functions.
+select pg_temp.expect((select steps from public.stage_templates where project_type = 'bathroom' and name = 'Sanitaryware')
+  = array['Fit the toilet', 'Fit the vanity and tap', 'Fit the shower valve', 'Silicone', 'Test for leaks'],
+  'the usual steps are seeded');
+select pg_temp.expect(not exists (select 1 from public.stage_templates where cardinality(steps) not between 3 and 6),
+  'every template stage has three to six usual steps');
+insert into r values ('step1', to_jsonb(public.add_job_step(pg_temp.id('tiling'), '  Prime the   walls ')));
+insert into r select 'step' || (k + 1), to_jsonb(v)
+  from unnest(public.add_job_steps(pg_temp.id('tiling'), array['Tile the floor', 'Grout and seal'])) with ordinality u(v, k);
+select pg_temp.expect((select array_agg(text order by position) from public.job_steps where stage_id = pg_temp.id('tiling'))
+  = array['Prime the walls', 'Tile the floor', 'Grout and seal'], 'added in order, tidied');
+select pg_temp.expect((select enquiry_id = pg_temp.id('won') from public.job_steps where id = pg_temp.id('step1')), 'on the job');
+select pg_temp.expect_error(format('select public.add_job_step(%L, ''x'')', pg_temp.id('tiling')), '22023');
+select pg_temp.expect_error(format('select public.add_job_step(%L, %L)', pg_temp.id('tiling'), repeat('x', 121)), '22023');
+select pg_temp.expect_error(format('select public.add_job_steps(%L, ''{}''::text[])', pg_temp.id('tiling')), '22023');
+select pg_temp.expect_error(format('select public.add_job_steps(%L, array[''Good step'', ''x''])', pg_temp.id('tiling')), '22023');
+select pg_temp.expect((select count(*) = 3 from public.job_steps where stage_id = pg_temp.id('tiling')),
+  'a bad step in a batch adds none of it');
+select pg_temp.expect_error('select public.add_job_step(''00000000-0000-4000-8000-00000000dead'', ''Lost step'')', 'P0002');
+select public.rename_job_step(pg_temp.id('step2'), 'Tile the floor first');
+select pg_temp.expect_error(format('select public.rename_job_step(%L, '' '')', pg_temp.id('step2')), '22023');
+select public.move_job_step(pg_temp.id('step3'), -1);
+select public.move_job_step(pg_temp.id('step1'), -1);
+select pg_temp.expect((select array_agg(text order by position) from public.job_steps where stage_id = pg_temp.id('tiling'))
+  = array['Prime the walls', 'Grout and seal', 'Tile the floor first'], 'moved up one; the first stays first');
+select pg_temp.expect_error(format('select public.move_job_step(%L, 2)', pg_temp.id('step1')), '22023');
+select public.set_job_step_done(pg_temp.id('step1'), true);
+select public.set_job_step_done(pg_temp.id('step1'), true);
+select pg_temp.expect((select done_at is not null and done_by_name = 'Plan Staff' from public.job_steps where id = pg_temp.id('step1')),
+  'ticked, with who');
+select public.set_job_step_done(pg_temp.id('step1'), false);
+select pg_temp.expect((select done_at is null and done_by_name is null from public.job_steps where id = pg_temp.id('step1')), 'unticked');
+-- A stage can be done with steps unticked (never blocked).
+select public.set_job_stage_done(pg_temp.id('tiling'), true);
+select public.set_job_stage_done(pg_temp.id('tiling'), false);
+select public.remove_job_step(pg_temp.id('step3'));
+select pg_temp.expect_error(format('select public.remove_job_step(%L)', pg_temp.id('step3')), 'P0002');
+select pg_temp.expect_error('update public.job_steps set text = ''Hand edit''', '42501');
+select pg_temp.expect_error(format('insert into public.job_steps (enquiry_id, stage_id, text, position) values (%L, %L, ''Hand step'', 9)',
+  pg_temp.id('won'), pg_temp.id('tiling')), '42501');
+
 -- Removing a stage takes its lines.
 select public.remove_job_stage(pg_temp.id('tiling'));
 select pg_temp.expect(not exists (select 1 from public.job_materials where id = pg_temp.id('line1')), 'lines go with the stage');
+select pg_temp.expect(not exists (select 1 from public.job_steps where id = pg_temp.id('step1')), 'steps go with the stage');
+insert into r values ('step9', to_jsonb(public.add_job_step(pg_temp.id('strip'), 'Water off')));
 reset role;
 
 -- The plan goes with the enquiry (retention and data requests both use delete_enquiry_data); the
@@ -183,6 +231,8 @@ select pg_temp.expect(not exists (select 1 from public.job_stages where enquiry_
   'stages deleted with the enquiry');
 select pg_temp.expect(not exists (select 1 from public.job_materials where enquiry_id = pg_temp.id('won')),
   'lines deleted with the enquiry');
+select pg_temp.expect(not exists (select 1 from public.job_steps where enquiry_id = pg_temp.id('won')),
+  'steps deleted with the enquiry');
 select pg_temp.expect(exists (select 1 from public.products where id = pg_temp.id('tile'))
   and exists (select 1 from public.tradespeople where id = pg_temp.id('tom')), 'lists kept');
 

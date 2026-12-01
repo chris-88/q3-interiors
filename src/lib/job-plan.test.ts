@@ -16,6 +16,11 @@ import {
   toGetGroups,
   whoText,
   firstNameOf,
+  orderSteps,
+  stepsLong,
+  stepsShort,
+  suggestedSteps,
+  type PlanStep,
   toGetLine,
   totalsOf,
   type PlanLine,
@@ -228,5 +233,61 @@ describe('the plan summary', () => {
     ])
     // A line just ticked leaves at once, before the plan is read again.
     expect(toGetGroups(s, new Set(['l1'])).map((g) => g.stage.name)).toEqual(['Tiling'])
+  })
+})
+
+describe('steps', () => {
+  const step = (over: Partial<PlanStep>): PlanStep => ({
+    id: 'x',
+    stage_id: 'b',
+    text: 'A step',
+    position: 1,
+    done_at: null,
+    done_by_name: null,
+    ...over,
+  })
+  const steps = [
+    step({ id: 'k3', text: 'Pressure test', position: 3 }),
+    step({ id: 'k1', text: 'Water off', position: 1, done_at: '2026-11-28T10:00:00Z' }),
+    step({ id: 'k2', text: 'Run feeds', position: 2 }),
+    step({ id: 'other', stage_id: 'c', text: 'Elsewhere' }),
+  ]
+
+  it('open steps first in order, ticked ones below', () => {
+    expect(orderSteps(steps.slice(0, 3)).map((s) => s.id)).toEqual(['k2', 'k3', 'k1'])
+  })
+
+  it('each stage counts its own steps, for the rows and Next up', () => {
+    const [s] = stageSummaries(
+      [{ id: 'b', name: 'First fix', position: 1, done_at: null, tradesperson_id: null }],
+      [],
+      [],
+      steps,
+    )
+    expect(s?.steps.map((x) => x.id)).toEqual(['k2', 'k3', 'k1'])
+    expect(stepsShort(s!)).toBe('1/3 steps')
+    expect(stepsLong(s!)).toBe('1 of 3 steps')
+    expect(stepsShort({ steps: [], stepsDone: 0 })).toBe('no steps yet')
+    expect(stepsLong({ steps: [], stepsDone: 0 })).toBeNull()
+  })
+
+  it('suggests the usual steps by stage name, the job type first, never twice', () => {
+    const templates = [
+      { project_type: null, name: 'Tiling', steps: ['Any job tiling'] },
+      { project_type: 'bathroom', name: 'Tiling', steps: ['Prime', 'Tile the floor', 'Grout'] },
+      { project_type: 'bathroom', name: 'Plastering', steps: [] },
+    ]
+    expect(suggestedSteps(templates, ' tiling ', 'bathroom')).toEqual([
+      'Prime',
+      'Tile the floor',
+      'Grout',
+    ])
+    expect(suggestedSteps(templates, 'Tiling', 'kitchen')).toEqual(['Any job tiling'])
+    expect(suggestedSteps(templates, 'Tiling', 'bathroom', [{ text: 'tile the floor' }])).toEqual([
+      'Prime',
+      'Grout',
+    ])
+    expect(suggestedSteps(templates, 'Plastering', 'bathroom')).toEqual([])
+    expect(suggestedSteps(templates, 'My own stage', 'bathroom')).toEqual([])
   })
 })

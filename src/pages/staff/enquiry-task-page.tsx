@@ -19,7 +19,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatShortWhen } from '@/lib/format'
 import { siteAddress } from '@/lib/enquiry-stage'
 import { useJobPlan, useStageTemplate, useStartPlan, useTradespeople } from '@/api/job-plan'
-import { PlanLists, PlanView } from '@/components/staff/job-plan'
+import { PlanLists, useWide } from '@/components/staff/job-plan'
+import { PlanView, StageDetail, planPath } from '@/components/staff/plan-screens'
 
 export const TASKS = ['estimate', 'quote', 'visit', 'call', 'plan'] as const
 type Task = (typeof TASKS)[number]
@@ -96,15 +97,42 @@ function BookCallTask({ enquiry }: { enquiry: EnquiryDetail }) {
   )
 }
 
-/** The job plan (won jobs): start it from the job type's stages, then stages and materials. */
-function PlanTask({ enquiry }: { enquiry: EnquiryDetail }) {
+/**
+ * The job plan (won jobs): start it from the job type's stages; then the summary, and a screen
+ * per stage (`plan/:stage`; from 1024px the stage opens beside the list instead).
+ */
+function PlanTask({ enquiry, stageId }: { enquiry: EnquiryDetail; stageId?: string }) {
   const plan = useJobPlan(enquiry.id)
   const people = useTradespeople()
+  const wide = useWide()
   const projectType =
     typeof enquiry.answers.project_type === 'string' ? enquiry.answers.project_type : null
   const notStarted = plan.data?.stages.length === 0
   const template = useStageTemplate(projectType, notStarted)
   const start = useStartPlan(enquiry.id)
+  const stage = stageId ? plan.data?.stages.find((s) => s.id === stageId) : undefined
+  if (stageId && !wide && plan.data && people.data && !notStarted) {
+    const order = [...plan.data.stages].sort((a, b) => a.position - b.position)
+    const place = order.findIndex((s) => s.id === stageId) + 1
+    return (
+      <TaskFrame
+        enquiryId={enquiry.id}
+        name={enquiryName(enquiry)}
+        title={stage?.name ?? 'Job plan'}
+        about={stage ? `Stage ${place} of ${order.length}` : undefined}
+        back={{ to: planPath(enquiry.id), label: 'Job plan' }}
+        layout="stacked"
+        focusTitle
+      >
+        <StageDetail
+          enquiryId={enquiry.id}
+          plan={plan.data}
+          people={people.data}
+          stageId={stageId}
+        />
+      </TaskFrame>
+    )
+  }
   const address = siteAddress(enquiry.answers, enquiry.site_details)
   const failed = plan.isError || people.isError
   return (
@@ -112,9 +140,14 @@ function PlanTask({ enquiry }: { enquiry: EnquiryDetail }) {
       enquiryId={enquiry.id}
       name={enquiryName(enquiry)}
       title="Job plan"
-      about={[address, 'Stages, materials and who does each stage. Only staff see this.']
-        .filter(Boolean)
-        .join(' · ')}
+      about={
+        // Started: the address alone, so every stage fits on the first screen.
+        notStarted || !plan.data
+          ? [address, 'Stages, materials and who does each stage. Only staff see this.']
+              .filter(Boolean)
+              .join(' · ')
+          : address || undefined
+      }
       layout="stacked"
       focusTitle
       bar={
@@ -178,20 +211,30 @@ function PlanTask({ enquiry }: { enquiry: EnquiryDetail }) {
           <PlanLists />
         </div>
       ) : (
-        <PlanView enquiryId={enquiry.id} plan={plan.data} people={people.data} />
+        <PlanView enquiryId={enquiry.id} plan={plan.data} people={people.data} stageId={stageId} />
       )}
     </TaskFrame>
   )
 }
 
-function TaskView({ enquiry, task, now }: { enquiry: EnquiryDetail; task: Task; now: number }) {
+function TaskView({
+  enquiry,
+  task,
+  now,
+  stageId,
+}: {
+  enquiry: EnquiryDetail
+  task: Task
+  now: number
+  stageId?: string
+}) {
   const bookings = useEnquiryBookings(enquiry.id)
   const closed = enquiry.outcome === 'won' || enquiry.outcome === 'lost'
   if (task === 'visit') return <BookVisitTask enquiry={enquiry} />
   if (task === 'call') return <BookCallTask enquiry={enquiry} />
   if (task === 'plan')
     return enquiry.outcome === 'won' ? (
-      <PlanTask enquiry={enquiry} />
+      <PlanTask enquiry={enquiry} stageId={stageId} />
     ) : (
       <Unavailable enquiry={enquiry} title="Job plan" why="A plan starts once the job is won." />
     )
@@ -230,7 +273,11 @@ function TaskView({ enquiry, task, now }: { enquiry: EnquiryDetail; task: Task; 
 }
 
 export function EnquiryTaskPage() {
-  const { id = '', task = '' } = useParams()
+  const params = useParams()
+  const id = params.id ?? ''
+  // `plan/:stage` is the plan task with a stage open.
+  const stageId = params.stage
+  const task = params.task ?? (stageId ? 'plan' : '')
   const enquiry = useEnquiry(id)
   const now = useLoadedAt(enquiry.dataUpdatedAt)
   const known = (TASKS as readonly string[]).includes(task)
@@ -268,5 +315,13 @@ export function EnquiryTaskPage() {
         </p>
       </div>
     )
-  return <TaskView key={`${id}-${task}`} enquiry={enquiry.data} task={task as Task} now={now} />
+  return (
+    <TaskView
+      key={`${id}-${task}-${stageId ?? ''}`}
+      enquiry={enquiry.data}
+      task={task as Task}
+      now={now}
+      stageId={stageId}
+    />
+  )
 }

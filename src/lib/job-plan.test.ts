@@ -10,6 +10,12 @@ import {
   quantityText,
   nextStageLine,
   productPriceLine,
+  planFootLine,
+  stageHoldsLine,
+  stageSummaries,
+  toGetGroups,
+  whoText,
+  firstNameOf,
   toGetLine,
   totalsOf,
   type PlanLine,
@@ -157,5 +163,70 @@ describe('what is left to get, and what is next', () => {
     expect(nextStageLine(stages, people)).toBe('Next: First fix plumbing · Pat Example (Plumber)')
     expect(nextStageLine(stages, [])).toBe('Next: First fix plumbing')
     expect(nextStageLine([stages[0]!], [])).toBe('Every stage done')
+  })
+})
+
+describe('the plan summary', () => {
+  const stages = [
+    { id: 'c', name: 'Tiling', position: 3, done_at: null, tradesperson_id: null },
+    {
+      id: 'a',
+      name: 'Strip out',
+      position: 1,
+      done_at: '2026-11-27T10:00:00Z',
+      tradesperson_id: 'm',
+    },
+    { id: 'b', name: 'First fix', position: 2, done_at: null, tradesperson_id: 'p' },
+    { id: 'd', name: 'Painting', position: 4, done_at: null, tradesperson_id: null },
+  ]
+  const people = [
+    { id: 'p', name: 'Pat Example', trade: 'Plumber', phone: null, archived_at: null },
+    { id: 'm', name: 'Mick Example', trade: null, phone: null, archived_at: null },
+  ]
+  const lines = [
+    line({ id: 'l1', stage_id: 'b', quantity: 2, price_cents: 1000 }),
+    line({ id: 'l2', stage_id: 'b', price_cents: 500, got_at: '2026-11-28T10:00:00Z' }),
+    line({ id: 'l3', stage_id: 'c', price_cents: 300, position: 2 }),
+    line({ id: 'l4', stage_id: 'c', price_cents: 200, position: 1 }),
+  ]
+  const s = stageSummaries(stages, lines, people)
+
+  it('orders stages by job, marks done, the first open one now, the rest later', () => {
+    expect(s.map((x) => [x.stage.name, x.place, x.status])).toEqual([
+      ['Strip out', 1, 'done'],
+      ['First fix', 2, 'now'],
+      ['Tiling', 3, 'later'],
+      ['Painting', 4, 'later'],
+    ])
+    expect(s[1]?.who?.name).toBe('Pat Example')
+    expect(s[2]?.who).toBeNull()
+  })
+
+  it('says what a stage holds', () => {
+    expect(stageHoldsLine(s[1]!)).toBe('1 to get · €25')
+    expect(stageHoldsLine(s[3]!)).toBe('No materials yet')
+    expect(
+      stageHoldsLine({ totals: { items: 1, got: 1, cents: 500 }, left: { items: 0, cents: 0 } }),
+    ).toBe('All got · €5')
+  })
+
+  it('who, and the first name', () => {
+    expect(whoText(people[0]!)).toBe('Pat Example, Plumber')
+    expect(whoText(people[1]!)).toBe('Mick Example')
+    expect(firstNameOf(' Pat Example ')).toBe('Pat')
+  })
+
+  it('the foot line counts money, items got and stages done', () => {
+    expect(planFootLine(stages, lines)).toBe('€30 in all · 1 of 4 got · 1 of 4 stages done')
+  })
+
+  it('To get: only lines not got, grouped in job order, stages with nothing left out', () => {
+    const groups = toGetGroups(s)
+    expect(groups.map((g) => [g.stage.name, g.lines.map((l) => l.id)])).toEqual([
+      ['First fix', ['l1']],
+      ['Tiling', ['l4', 'l3']],
+    ])
+    // A line just ticked leaves at once, before the plan is read again.
+    expect(toGetGroups(s, new Set(['l1'])).map((g) => g.stage.name)).toEqual(['Tiling'])
   })
 })

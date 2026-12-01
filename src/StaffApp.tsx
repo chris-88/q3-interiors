@@ -109,6 +109,7 @@ export default function StaffApp() {
         <Route path="/enquiries" element={<StaffListRoute />} />
         <Route path="/enquiries/:id" element={<StaffDetailRoute />} />
         <Route path="/enquiries/:id/:task" element={<StaffTaskRoute />} />
+        <Route path="/enquiries/:id/plan/:stage" element={<StaffTaskRoute />} />
         <Route path="/appointments" element={<StaffAppointmentsRoute />} />
         <Route path="/ads" element={<StaffAdsRoute />} />
         <Route path="/ads/:id" element={<StaffAdRoute />} />

@@ -22,11 +22,14 @@ export function TaskFrame({
   padded = false,
   focusTitle = false,
   layout = 'columns',
+  back,
   children,
 }: {
   enquiryId: string
   /** The customer's name, for the way back. */
   name: string
+  /** Another way back than the enquiry (a plan stage goes back to the plan). */
+  back?: { to: string; label: string }
   title: string
   /** "Step 1 of 2: the estimate". */
   step?: { at: number; of: number; label: string }
@@ -54,13 +57,15 @@ export function TaskFrame({
     <div
       className={`mx-auto grid w-full gap-4 ${layout === 'stacked' ? 'max-w-2xl lg:max-w-none' : 'max-w-2xl lg:max-w-none lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start lg:gap-8'} ${bar || padded ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0' : ''}`}
     >
-      <div className={`flex flex-col gap-4 ${layout === 'stacked' ? '' : 'lg:sticky lg:top-4'}`}>
+      <div
+        className={`flex flex-col ${layout === 'stacked' ? 'gap-1' : 'gap-4 lg:sticky lg:top-4'}`}
+      >
         <Link
-          to={`/enquiries/${enquiryId}`}
+          to={back?.to ?? `/enquiries/${enquiryId}`}
           className="text-primary inline-flex min-h-12 items-center gap-1 self-start text-sm underline"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
-          Back to {name}
+          {back?.label ?? `Back to ${name}`}
         </Link>
         <div className="flex flex-col gap-1">
           {step && (

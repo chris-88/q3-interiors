@@ -251,7 +251,9 @@ test('a won job: start the plan, open a stage, add materials and a tradesperson,
   expect((await who.boundingBox())?.height).toBeGreaterThanOrEqual(56)
   await who.click()
   const sheet = page.getByRole('dialog', { name: 'Who does Tiling?' })
-  await sheet.getByLabel('Tradesperson for Tiling').selectOption({ label: 'Add someone new…' })
+  // The people as one-tap rows, "Add someone new…" last.
+  await sheet.getByRole('button', { name: /^Add someone new/ }).click()
+  await expect(sheet.getByLabel('Name', { exact: true })).toBeFocused()
   await sheet.getByLabel('Name', { exact: true }).fill('Tom Sample')
   await sheet.getByLabel('Trade (optional)').fill('Tiler')
   await sheet.getByRole('button', { name: 'Save and assign' }).click()
@@ -666,7 +668,7 @@ test('a job under way at 390 x 844: every stage on one screen, To get, and a sta
   await signIn(page, 'staff@example.com', 'another long password')
 
   await expect(page.getByRole('link', { name: /^Next up First fix plumbing/ })).toContainText(
-    'Pat Example, Plumber · 1 of 4 steps · 3 to get',
+    'Pat Example · 1 of 4 steps · 3 to get · €57',
   )
   await expect(stageRow(page, 'Strip out')).toContainText('Done 27 Nov · Mick Example')
   await expect(stageRow(page, 'Tiling')).toContainText('Tom · 0/5 steps · 3 to get')
@@ -699,15 +701,34 @@ test('a job under way at 390 x 844: every stage on one screen, To get, and a sta
   await expect(page.getByRole('region', { name: 'Materials' })).toContainText('3 to get · €57')
   const steps = page.getByRole('region', { name: 'Steps' })
   await expect(steps).toContainText('1 of 4 done')
-  // The ticked step is struck through, below the open ones.
+  // The ticked step folds into "Done (1)", as got materials fold into "Got (1)".
   await expect(
-    page.getByRole('list', { name: 'Steps for First fix plumbing' }).getByRole('checkbox'),
-  ).toHaveCount(4)
-  await expect(
-    page.getByRole('list', { name: 'Steps for First fix plumbing' }).getByRole('listitem').last(),
-  ).toContainText('Water off and drained down')
+    page
+      .getByRole('list', { name: 'Steps for First fix plumbing', exact: true })
+      .getByRole('checkbox'),
+  ).toHaveCount(3)
+  await page.getByText('Done (1)').click()
+  await expect(page.getByRole('list', { name: 'Done steps for First fix plumbing' })).toContainText(
+    'Water off and drained down',
+  )
   await expect(page.getByText('Got (1)')).toBeVisible()
   await shot(page, 'plan-stage-under-way-390')
+
+  // Who in three taps from the summary: the stage row, Who, the person.
+  await page.getByRole('link', { name: 'Job plan', exact: true }).click()
+  // The € beside "to get" is what is still to get, on the row as in the stage's header.
+  await expect(stageRow(page, 'Sanitaryware')).toContainText('2 to get · €550')
+  await stageRow(page, 'Painting and finish').click()
+  await page.getByRole('button', { name: /^Who No one yet/ }).click()
+  await page
+    .getByRole('dialog', { name: 'Who does Painting and finish?' })
+    .getByRole('button', { name: /^Tom Sample/ })
+    .click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Who Tom Sample, Tiler/ })).toBeVisible()
+  expect(
+    world.rpcCalls.filter((c) => c.name === 'set_job_stage_tradesperson').map((c) => c.body),
+  ).toEqual([{ p_stage_id: 's-6', p_tradesperson_id: 'p-tom' }])
 })
 
 test('steps: the usual ones offered and added, typed ones, ticked, changed, and the stage done', async ({
@@ -724,13 +745,13 @@ test('steps: the usual ones offered and added, typed ones, ticked, changed, and 
   expect(world.rpcCalls.filter((c) => c.name.includes('job_step'))).toHaveLength(0)
   await shot(page, 'plan-stage-usual-steps-390')
   // One chip adds that step; the rest are still offered, with Add all.
-  await usual.getByRole('button', { name: /Silicone/ }).click()
+  await usual.getByRole('button', { name: /Seal round the bath and basin/ }).click()
   const list = page.getByRole('list', { name: 'Steps for Sanitaryware', exact: true })
-  await expect(list.getByRole('listitem')).toHaveText(['Silicone'])
+  await expect(list.getByRole('listitem')).toHaveText(['Seal round the bath and basin'])
   await expect(usual.getByRole('button')).toHaveCount(4)
   await page.getByRole('button', { name: 'Add all 4' }).click()
   await expect(list.getByRole('listitem')).toHaveText([
-    'Silicone',
+    'Seal round the bath and basin',
     'Fit the toilet',
     'Fit the vanity and tap',
     'Fit the shower valve',
@@ -738,7 +759,7 @@ test('steps: the usual ones offered and added, typed ones, ticked, changed, and 
   ])
   await expect(usual).toHaveCount(0)
   expect(world.rpcCalls.filter((c) => c.name === 'add_job_steps').map((c) => c.body)).toEqual([
-    { p_stage_id: 'stage-4', p_texts: ['Silicone'] },
+    { p_stage_id: 'stage-4', p_texts: ['Seal round the bath and basin'] },
     {
       p_stage_id: 'stage-4',
       p_texts: [
@@ -763,12 +784,13 @@ test('steps: the usual ones offered and added, typed ones, ticked, changed, and 
   await expect(box).toHaveValue('')
   await expect(box).toBeFocused()
 
-  // Tick: one tap on a 48px row; the ticked step drops below the open ones.
+  // Tick: one tap on a 48px row; the ticked step folds into "Done (1)".
   const toilet = list.locator('label').filter({ hasText: 'Fit the toilet' })
   expect((await toilet.boundingBox())?.height).toBeGreaterThanOrEqual(48)
   await toilet.click()
   await expect(steps).toContainText('1 of 6 done')
-  await expect(list.getByRole('listitem').last()).toContainText('Fit the toilet')
+  await expect(list).not.toContainText('Fit the toilet')
+  await expect(page.getByText('Done (1)')).toBeVisible()
   expect(world.rpcCalls.filter((c) => c.name === 'set_job_step_done').map((c) => c.body)).toEqual([
     { p_step_id: expect.any(String), p_done: true },
   ])
@@ -783,12 +805,11 @@ test('steps: the usual ones offered and added, typed ones, ticked, changed, and 
   await page.getByRole('button', { name: 'Move up' }).click()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(list.getByRole('listitem')).toHaveText([
-    'Silicone',
+    'Seal round the bath and basin',
     'Fit the vanity and tap',
     'Fit the shower valve',
     'Box in the waste pipe',
     'Test for leaks',
-    'Fit the toilet',
   ])
   await page.getByRole('button', { name: 'Change step: Test for leaks' }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
@@ -797,7 +818,7 @@ test('steps: the usual ones offered and added, typed ones, ticked, changed, and 
 
   // Every step ticked: the screen offers to mark the stage done (never does it by itself).
   const toTick = [
-    'Silicone',
+    'Seal round the bath and basin',
     'Fit the vanity and tap',
     'Fit the shower valve',
     'Box in the waste pipe',
@@ -806,9 +827,13 @@ test('steps: the usual ones offered and added, typed ones, ticked, changed, and 
     await list.locator('label').filter({ hasText: name }).click()
     await expect(steps).toContainText(`${n + 2} of 5 done`)
   }
-  // Ticked steps keep their own order, below any still open.
-  await expect(list.getByRole('listitem')).toHaveText([
-    'Silicone',
+  // Ticked steps keep their own order in the fold; none is left open.
+  await expect(list).toHaveCount(0)
+  await page.getByText('Done (5)').click()
+  await expect(
+    page.getByRole('list', { name: 'Done steps for Sanitaryware' }).getByRole('listitem'),
+  ).toHaveText([
+    'Seal round the bath and basin',
     'Fit the toilet',
     'Fit the vanity and tap',
     'Fit the shower valve',

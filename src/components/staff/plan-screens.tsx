@@ -9,6 +9,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Check, ChevronLeft, ChevronRight, MoreHorizontal, Pencil } from 'lucide-react'
 import {
   useAddSteps,
+  useAddTradesperson,
+  useStageTradesperson,
   useLineGot,
   useMoveStep,
   useRemoveStep,
@@ -27,7 +29,6 @@ import {
   PlanTable,
   StageChanges,
   StageDone,
-  TradespersonPicker,
   useWide,
   type Opened,
 } from '@/components/staff/job-plan'
@@ -116,18 +117,22 @@ function NextUp({ enquiryId, summaries }: { enquiryId: string; summaries: StageS
   return (
     <Link
       to={stagePath(enquiryId, next.stage.id)}
-      className="bg-background hover:bg-soft border-ink flex min-h-16 flex-col rounded-md border-2 px-4 py-2.5"
+      className="bg-background hover:bg-soft border-ink flex min-h-16 items-center gap-3 rounded-md border-2 py-2.5 pr-3 pl-4"
     >
-      <span className="text-lg font-medium break-words">
-        <span className="text-muted-foreground mr-2 text-xs font-medium tracking-wide uppercase">
-          Next up
-        </span>{' '}
-        {next.stage.name}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-lg font-medium break-words">
+          <span className="text-muted-foreground mr-2 text-xs font-medium tracking-wide uppercase">
+            Next up
+          </span>{' '}
+          {next.stage.name}
+        </span>
+        <span className="text-muted-foreground text-sm">
+          {/* The name without the trade, so the line stays on one line at 390px with the chevron. */}
+          {next.who ? next.who.name : <span className="text-destructive">No one yet</span>}
+          {` · ${[stepsLong(next), stageHoldsLine(next)].filter(Boolean).join(' · ')}`}
+        </span>
       </span>
-      <span className="text-muted-foreground text-sm">
-        {next.who ? whoText(next.who) : <span className="text-destructive">No one yet</span>}
-        {` · ${[stepsLong(next), stageHoldsLine(next)].filter(Boolean).join(' · ')}`}
-      </span>
+      <ChevronRight className="size-5 shrink-0" aria-hidden="true" />
     </Link>
   )
 }
@@ -229,57 +234,60 @@ function ToGetList({ enquiryId, summaries }: { enquiryId: string; summaries: Sta
         </p>
       )}
       <Err show={failed} />
-      {groups.map((g) => (
-        <section
-          key={g.stage.id}
-          aria-labelledby={`toget-${g.stage.id}`}
-          className="bg-background flex flex-col rounded-md border"
-        >
-          <h2
-            id={`toget-${g.stage.id}`}
-            className="bg-soft text-muted-foreground px-3 py-2 text-sm font-medium"
+      {/* Plain labels over full-width rows (no card per stage), so the list stays short. */}
+      <div className="flex flex-col">
+        {groups.map((g) => (
+          <section
+            key={g.stage.id}
+            aria-labelledby={`toget-${g.stage.id}`}
+            className="flex flex-col"
           >
-            {g.stage.name}
-            {g.who ? ` · ${firstNameOf(g.who.name)}` : ''}
-          </h2>
-          <ul className="flex flex-col">
-            {g.lines.map((l) => (
-              <li key={l.id} className="border-t">
-                <label className="hover:bg-soft flex min-h-14 cursor-pointer items-center gap-3 px-3 py-2">
-                  <input
-                    type="checkbox"
-                    className="size-5 shrink-0"
-                    checked={false}
-                    aria-label={`Got it: ${l.name}`}
-                    onChange={() => {
-                      setFailed(false)
-                      show(l.id, false)
-                      setUndo({ id: l.id, name: l.name })
-                      got.mutate(
-                        { lineId: l.id, got: true },
-                        {
-                          onError: () => {
-                            show(l.id, true)
-                            setUndo(null)
-                            setFailed(true)
+            <h2
+              id={`toget-${g.stage.id}`}
+              className="bg-background text-muted-foreground sticky top-0 z-10 border-b pt-3 pb-1 text-sm font-medium"
+            >
+              {g.stage.name}
+              {g.who ? ` · ${firstNameOf(g.who.name)}` : ''}
+            </h2>
+            <ul className="flex flex-col">
+              {g.lines.map((l) => (
+                <li key={l.id} className="border-b">
+                  <label className="hover:bg-soft flex min-h-14 cursor-pointer items-center gap-3 py-1.5 pr-1">
+                    <input
+                      type="checkbox"
+                      className="size-5 shrink-0"
+                      checked={false}
+                      aria-label={`Got it: ${l.name}`}
+                      onChange={() => {
+                        setFailed(false)
+                        show(l.id, false)
+                        setUndo({ id: l.id, name: l.name })
+                        got.mutate(
+                          { lineId: l.id, got: true },
+                          {
+                            onError: () => {
+                              show(l.id, true)
+                              setUndo(null)
+                              setFailed(true)
+                            },
                           },
-                        },
-                      )
-                    }}
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="break-words">{l.name}</span>
-                    <span className="text-muted-foreground text-sm">
-                      {quantityText(l.quantity)} {l.unit}
+                        )
+                      }}
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="break-words">{l.name}</span>
+                      <span className="text-muted-foreground text-sm">
+                        {quantityText(l.quantity)} {l.unit}
+                      </span>
                     </span>
-                  </span>
-                  <span className="shrink-0 tabular-nums">{formatCents(lineTotal(l))}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+                    <span className="shrink-0 tabular-nums">{formatCents(lineTotal(l))}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
       <output
         aria-live="polite"
         className="pointer-events-none fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex justify-center lg:bottom-6"
@@ -535,11 +543,25 @@ function StageSteps({
           </span>
         )}
       </div>
-      {steps.length > 0 && (
+      {open.length > 0 && (
         <ul aria-label={`Steps for ${stage.name}`} className="flex flex-col">
           {rows(open)}
-          {rows(ticked)}
         </ul>
+      )}
+      {/* Ticked steps fold away, as got materials do, so Materials stays near the top. */}
+      {ticked.length > 0 && (
+        <details className="group">
+          <summary className="text-muted-foreground flex min-h-12 cursor-pointer list-none items-center gap-1 text-sm [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              className="size-4 transition-transform group-open:rotate-90"
+              aria-hidden="true"
+            />
+            Done ({ticked.length})
+          </summary>
+          <ul aria-label={`Done steps for ${stage.name}`} className="flex flex-col">
+            {rows(ticked)}
+          </ul>
+        </details>
       )}
       {allDone && !stage.done_at && (
         <div className="bg-soft flex flex-col gap-2 rounded-md p-3">
@@ -622,6 +644,132 @@ function StageSteps({
         <Err show={add.isError} />
       </form>
     </section>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Who does a stage: one tap on a row assigns (stage row, Who, the person: three taps)
+// ---------------------------------------------------------------------------------------------
+
+function WhoChoices({
+  enquiryId,
+  stage,
+  people,
+  onDone,
+}: {
+  enquiryId: string
+  stage: StageSummary['stage']
+  people: Tradesperson[]
+  onDone: () => void
+}) {
+  const id = useId()
+  const set = useStageTradesperson(enquiryId)
+  const add = useAddTradesperson(enquiryId)
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState('')
+  const [trade, setTrade] = useState('')
+  const [phone, setPhone] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  useEffect(() => {
+    if (adding) document.getElementById(`${id}-name`)?.focus()
+  }, [adding, id])
+  const shown = people.filter((p) => !p.archived_at || p.id === stage.tradesperson_id)
+  const choose = (personId: string | null) =>
+    set.mutate({ stageId: stage.id, tradespersonId: personId }, { onSuccess: onDone })
+  const row =
+    'border-edge hover:bg-soft flex min-h-14 w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left'
+  const choice = (key: string, personId: string | null, title: string, line: string | null) => {
+    const current = (stage.tradesperson_id ?? null) === personId
+    return (
+      <li key={key}>
+        <button
+          type="button"
+          className={`${row} ${current ? 'border-ink border-2' : ''}`}
+          aria-pressed={current}
+          disabled={set.isPending}
+          onClick={() => choose(personId)}
+        >
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium break-words">{title}</span>
+            {line && <span className="text-muted-foreground text-sm">{line}</span>}
+          </span>
+          {current && <Check className="size-5 shrink-0" aria-hidden="true" />}
+        </button>
+      </li>
+    )
+  }
+  if (adding)
+    return (
+      <form
+        noValidate
+        className="flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!name.trim()) return setProblem('Enter their name.')
+          setProblem(null)
+          add.mutate(
+            { name: name.trim(), trade: trade.trim(), phone: phone.trim() },
+            { onSuccess: (personId) => choose(personId) },
+          )
+        }}
+      >
+        {(
+          [
+            ['name', 'Name', name, setName],
+            ['trade', 'Trade (optional)', trade, setTrade],
+            ['phone', 'Phone (optional)', phone, setPhone],
+          ] as const
+        ).map(([key, text, value, change]) => (
+          <div key={key} className="flex flex-col gap-1">
+            <label htmlFor={`${id}-${key}`} className="text-sm">
+              {text}
+            </label>
+            <Input
+              id={`${id}-${key}`}
+              inputMode={key === 'phone' ? 'tel' : undefined}
+              className="h-12 text-base"
+              value={value}
+              onChange={(e) => change(e.target.value)}
+            />
+          </div>
+        ))}
+        {problem && (
+          <p role="alert" className="text-destructive text-sm">
+            {problem}
+          </p>
+        )}
+        <Err show={add.isError || set.isError} />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="submit"
+            variant="outline"
+            className="h-12 px-5"
+            disabled={add.isPending || set.isPending}
+          >
+            {add.isPending || set.isPending ? 'Saving…' : 'Save and assign'}
+          </Button>
+          <Button type="button" variant="ghost" className="h-12" onClick={() => setAdding(false)}>
+            Back to the list
+          </Button>
+        </div>
+      </form>
+    )
+  return (
+    <div className="flex flex-col gap-2">
+      <ul aria-label={`Who does ${stage.name}`} className="flex flex-col gap-2">
+        {shown.map((p) =>
+          choice(p.id, p.id, p.archived_at ? `${p.name} (archived)` : p.name, p.trade),
+        )}
+        {choice('none', null, 'No one yet', null)}
+        <li>
+          <button type="button" className={`${row} border-dashed`} onClick={() => setAdding(true)}>
+            <span className="font-medium">Add someone new…</span>
+            <ChevronRight className="text-muted-foreground size-5 shrink-0" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+      <Err show={set.isError} />
+    </div>
   )
 }
 
@@ -792,7 +940,7 @@ export function StageDetail({
           <SheetDescription className="sr-only">
             Pick from your tradespeople, or add someone new.
           </SheetDescription>
-          <TradespersonPicker
+          <WhoChoices
             enquiryId={enquiryId}
             stage={stage}
             people={people}

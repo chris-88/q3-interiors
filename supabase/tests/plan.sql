@@ -176,8 +176,11 @@ select pg_temp.expect_error('update public.products set price_cents = 1', '42501
 -- Steps: added at the end (one, or several in order), tidied, 2 to 120 characters; renamed, moved
 -- within their stage, ticked with who ticked, removed. Writes only through the functions.
 select pg_temp.expect((select steps from public.stage_templates where project_type = 'bathroom' and name = 'Sanitaryware')
-  = array['Fit the toilet', 'Fit the vanity and tap', 'Fit the shower valve', 'Silicone', 'Test for leaks'],
+  = array['Fit the toilet', 'Fit the vanity and tap', 'Fit the shower valve', 'Seal round the bath and basin', 'Test for leaks'],
   'the usual steps are seeded');
+select pg_temp.expect(not exists (select 1 from public.stage_templates
+  where 'Water and power off' = any (steps) or steps && array['Silicone', 'Skim', 'Tile or membrane',
+    'Building control inspection', 'Leave to dry before painting']), 'the review''s seed corrections applied');
 select pg_temp.expect(not exists (select 1 from public.stage_templates where cardinality(steps) not between 3 and 6),
   'every template stage has three to six usual steps');
 insert into r values ('step1', to_jsonb(public.add_job_step(pg_temp.id('tiling'), '  Prime the   walls ')));

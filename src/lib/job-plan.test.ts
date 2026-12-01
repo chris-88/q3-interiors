@@ -208,11 +208,11 @@ describe('the plan summary', () => {
   })
 
   it('says what a stage holds', () => {
-    expect(stageHoldsLine(s[1]!)).toBe('1 to get · €25')
+    expect(stageHoldsLine(s[1]!)).toBe('1 to get · €20')
     expect(stageHoldsLine(s[3]!)).toBe('No materials yet')
     expect(
       stageHoldsLine({ totals: { items: 1, got: 1, cents: 500 }, left: { items: 0, cents: 0 } }),
-    ).toBe('All got · €5')
+    ).toBe('All got')
   })
 
   it('who, and the first name', () => {

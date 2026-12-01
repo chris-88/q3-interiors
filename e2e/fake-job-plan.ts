@@ -17,7 +17,6 @@ const ok = (body: unknown = null): PlanReply => ({ status: 200, body })
  */
 const TEMPLATE_STEPS: Record<string, string[]> = {
   'Strip out': [
-    'Water and power off',
     'Protect floors and the way through',
     'Take out the old fittings',
     'Strip tiles and boards back',
@@ -40,7 +39,7 @@ const TEMPLATE_STEPS: Record<string, string[]> = {
     'Fit the toilet',
     'Fit the vanity and tap',
     'Fit the shower valve',
-    'Silicone',
+    'Seal round the bath and basin',
     'Test for leaks',
   ],
   'Painting and finish': [

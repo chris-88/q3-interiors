@@ -274,13 +274,13 @@ export const whoText = (p: Pick<Tradesperson, 'name' | 'trade'>) =>
 export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] ?? name
 
 /**
- * What a stage holds, after the person: "3 to get · €141", "All got · €141" or "No materials yet".
- * A done stage reads "Done 27 Nov" (the date given already formatted).
+ * What a stage still needs bought, after the person: "3 to get · €57" (the value still to get, as
+ * the stage's Materials header and the To get tab say), "All got" or "No materials yet". The
+ * stage's total is in the plan's foot, never beside "to get".
  */
 export function stageHoldsLine(s: Pick<StageSummary, 'totals' | 'left'>): string {
   if (s.totals.items === 0) return 'No materials yet'
-  const cost = formatCents(s.totals.cents)
-  return s.left.items > 0 ? `${s.left.items} to get · ${cost}` : `All got · ${cost}`
+  return s.left.items > 0 ? `${s.left.items} to get · ${formatCents(s.left.cents)}` : 'All got'
 }
 
 /** The foot of the summary: "€1,986 in all · 6 of 18 got · 1 of 6 stages done". */

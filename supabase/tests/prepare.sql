@@ -94,12 +94,31 @@ select private.cancel_booking(pg_temp.id('call_booking'), 'customer', null);
 select pg_temp.expect(private.prepare_window(pg_temp.id('call')) ->> 'reason' = 'no_booking', 'closed once cancelled');
 select pg_temp.expect((private.reserve_photo(pg_temp.id('call'), gen_random_uuid(), 100, 10, 10, pg_temp.thumb()) ->> 'status') = 'closed',
   'cancelled booking: no photos');
--- A booking whose time has come.
+-- A booking whose time has come. It is moved to the latest half hour in the past that no other live
+-- booking of the same person overlaps: real bookings may be in progress now (bookings_no_overlap
+-- would refuse a time on top of them), so "now" is not used.
+with who as (
+  select staff_user_id from public.bookings where id = pg_temp.id('call_booking')
+), clear as (
+  select s
+  from generate_series(date_trunc('hour', now()) - interval '1 hour', now() - interval '90 days',
+    interval '-30 minutes') s
+  where not exists (
+    select 1 from public.bookings o, who
+    where o.staff_user_id = who.staff_user_id and o.id <> pg_temp.id('call_booking')
+      and o.state in ('reserved', 'calendar_pending', 'confirmed')
+      and o.blocked && tstzrange(s, s + interval '30 minutes'))
+  order by s desc
+  limit 1
+)
 update public.bookings
-set starts_at = now() - interval '5 minutes', ends_at = now() + interval '15 minutes',
-    blocked = tstzrange(now() - interval '5 minutes', now() + interval '25 minutes'),
+set starts_at = clear.s, ends_at = clear.s + interval '20 minutes',
+    blocked = tstzrange(clear.s, clear.s + interval '30 minutes'),
     state = 'confirmed', cancelled_at = null, cancelled_by = null
+from clear
 where id = pg_temp.id('call_booking');
+select pg_temp.expect((select starts_at < now() and state = 'confirmed' from public.bookings
+  where id = pg_temp.id('call_booking')), 'a clear time in the past was found');
 select pg_temp.expect(private.prepare_window(pg_temp.id('call')) ->> 'reason' = 'started', 'closed once started');
 
 -- -------------------------------------------------------------------------------------------

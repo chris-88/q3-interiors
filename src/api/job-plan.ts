@@ -4,7 +4,14 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
 import { parseRows } from '@/lib/tolerant'
-import type { PlanLine, PlanStage, Product, Tradesperson } from '@/lib/job-plan'
+import type {
+  PlanLine,
+  PlanStage,
+  PlanStep,
+  Product,
+  StageTemplate,
+  Tradesperson,
+} from '@/lib/job-plan'
 import { toApiError } from './errors'
 
 const stageSchema = z.object({
@@ -26,6 +33,25 @@ const lineSchema = z.object({
   got_at: z.string().nullable().default(null),
   position: z.coerce.number(),
 }) satisfies z.ZodType<PlanLine>
+
+const stepSchema = z.object({
+  id: z.string(),
+  stage_id: z.string(),
+  text: z.string(),
+  position: z.coerce.number(),
+  done_at: z.string().nullable().default(null),
+  done_by_name: z.string().nullable().default(null),
+}) satisfies z.ZodType<PlanStep>
+
+const templateStepsSchema = z.object({
+  project_type: z.string().nullable().default(null),
+  name: z.string(),
+  steps: z
+    .array(z.string())
+    .nullable()
+    .default([])
+    .transform((v) => v ?? []),
+}) satisfies z.ZodType<StageTemplate, unknown>
 
 const productSchema = z.object({
   id: z.string(),
@@ -57,7 +83,7 @@ const templateSchema = z.object({
   name: z.string(),
 })
 
-export type JobPlan = { stages: PlanStage[]; lines: PlanLine[] }
+export type JobPlan = { stages: PlanStage[]; lines: PlanLine[]; steps: PlanStep[] }
 
 const planKey = (enquiryId: string) => ['job-plan', enquiryId] as const
 
@@ -66,7 +92,7 @@ export function useJobPlan(enquiryId: string, enabled = true) {
     queryKey: planKey(enquiryId),
     enabled,
     queryFn: async (): Promise<JobPlan> => {
-      const [stages, lines] = await Promise.all([
+      const [stages, lines, steps] = await Promise.all([
         supabase
           .from('job_stages')
           .select('id, name, position, done_at, tradesperson_id')
@@ -77,12 +103,19 @@ export function useJobPlan(enquiryId: string, enabled = true) {
           .select('id, stage_id, product_id, name, quantity, unit, price_cents, got_at, position')
           .eq('enquiry_id', enquiryId)
           .order('position', { ascending: true }),
+        supabase
+          .from('job_steps')
+          .select('id, stage_id, text, position, done_at, done_by_name')
+          .eq('enquiry_id', enquiryId)
+          .order('position', { ascending: true }),
       ])
       if (stages.error) throw toApiError(stages.error)
       if (lines.error) throw toApiError(lines.error)
+      if (steps.error) throw toApiError(steps.error)
       return {
         stages: parseRows(stageSchema, stages.data, 'plan stages'),
         lines: parseRows(lineSchema, lines.data, 'plan materials'),
+        steps: parseRows(stepSchema, steps.data, 'plan steps'),
       }
     },
   })
@@ -104,6 +137,23 @@ export function useStageTemplate(projectType: string | null, enabled = true) {
     select: (rows) => {
       const own = rows.filter((r) => r.project_type === projectType)
       return (own.length ? own : rows.filter((r) => r.project_type === null)).map((r) => r.name)
+    },
+  })
+}
+
+/** Every template stage with its usual steps, for the suggestions on a stage with none yet. */
+export function useTemplateSteps(enabled = true) {
+  return useQuery({
+    queryKey: ['stage-templates', 'steps'],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('stage_templates')
+        .select('project_type, name, steps')
+        .order('position', { ascending: true })
+      if (error) throw toApiError(error)
+      return parseRows(templateStepsSchema, data, 'stage templates')
     },
   })
 }
@@ -310,3 +360,27 @@ export const useLineGot = (enquiryId: string) =>
 
 export const useRemoveLine = (enquiryId: string) =>
   usePlanMutation(enquiryId, (lineId: string) => call('remove_job_material', { p_line_id: lineId }))
+
+/** Add steps at the end of a stage, in order (one typed, or "Add all" the usual ones). */
+export const useAddSteps = (enquiryId: string) =>
+  usePlanMutation(enquiryId, (i: { stageId: string; texts: string[] }) =>
+    call<string[]>('add_job_steps', { p_stage_id: i.stageId, p_texts: i.texts }),
+  )
+
+export const useRenameStep = (enquiryId: string) =>
+  usePlanMutation(enquiryId, (i: { stepId: string; text: string }) =>
+    call('rename_job_step', { p_step_id: i.stepId, p_text: i.text }),
+  )
+
+export const useMoveStep = (enquiryId: string) =>
+  usePlanMutation(enquiryId, (i: { stepId: string; by: -1 | 1 }) =>
+    call('move_job_step', { p_step_id: i.stepId, p_by: i.by }),
+  )
+
+export const useStepDone = (enquiryId: string) =>
+  usePlanMutation(enquiryId, (i: { stepId: string; done: boolean }) =>
+    call('set_job_step_done', { p_step_id: i.stepId, p_done: i.done }),
+  )
+
+export const useRemoveStep = (enquiryId: string) =>
+  usePlanMutation(enquiryId, (stepId: string) => call('remove_job_step', { p_step_id: stepId }))

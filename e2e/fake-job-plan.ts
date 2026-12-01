@@ -1,6 +1,6 @@
 // The job plan's functions in the fake staff backend, with the server's rules in short (see
-// supabase/migrations/20261201100000_job_plan.sql). Tables live in world.tables: stage_templates,
-// job_stages, job_materials, products, tradespeople.
+// supabase/migrations/20261201100000_job_plan.sql and 20261204100000_job_steps.sql). Tables live
+// in world.tables: stage_templates, job_stages, job_steps, job_materials, products, tradespeople.
 type Row = Record<string, unknown>
 type Tables = Record<string, unknown[]>
 export type PlanReply = { status: number; body: unknown }
@@ -9,6 +9,48 @@ const tidy = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\s+/g, '
 const bad = (message: string): PlanReply => ({ status: 400, body: { code: '22023', message } })
 const missing = (message: string): PlanReply => ({ status: 404, body: { code: 'P0002', message } })
 const ok = (body: unknown = null): PlanReply => ({ status: 200, body })
+
+/**
+ * The usual steps of a template stage, as seeded by 20261204110000_stage_template_steps_seed.sql
+ * (matched by stage name across job types). "Plastering" is left empty here on purpose, so a
+ * stage with no usual steps is tested too.
+ */
+const TEMPLATE_STEPS: Record<string, string[]> = {
+  'Strip out': [
+    'Water and power off',
+    'Protect floors and the way through',
+    'Take out the old fittings',
+    'Strip tiles and boards back',
+    'Clear the waste to the skip',
+  ],
+  'First fix plumbing': [
+    'Water off and drained down',
+    'Run new feeds to the fittings',
+    'Move the waste for the new positions',
+    'Pressure test before tiling',
+  ],
+  Tiling: [
+    'Prime the walls and floor',
+    'Set out the first row',
+    'Tile the floor',
+    'Tile the walls',
+    'Grout and seal',
+  ],
+  Sanitaryware: [
+    'Fit the toilet',
+    'Fit the vanity and tap',
+    'Fit the shower valve',
+    'Silicone',
+    'Test for leaks',
+  ],
+  'Painting and finish': [
+    'Fill and sand',
+    'Mist coat on new plaster',
+    'Two coats on walls and ceiling',
+    'Gloss the woodwork',
+    'Clean down and snag',
+  ],
+}
 
 /** The usual stages a fake world starts with (a few types are enough for the tests). */
 export const STAGE_TEMPLATES: Row[] = [
@@ -31,7 +73,12 @@ export const STAGE_TEMPLATES: Row[] = [
     ['Strip out', 'First fix', 'Plastering', 'Finishes', 'Second fix', 'Painting and snagging'],
   ],
 ].flatMap(([type, names], t) =>
-  (names as string[]).map((name, i) => ({ project_type: type, name, position: t * 100 + i })),
+  (names as string[]).map((name, i) => ({
+    project_type: type,
+    name,
+    position: t * 100 + i,
+    steps: TEMPLATE_STEPS[name] ?? [],
+  })),
 )
 
 export function jobPlanRpc(
@@ -43,6 +90,7 @@ export function jobPlanRpc(
   const list = (name: string) => (tables[name] ??= []) as Row[]
   const stages = list('job_stages')
   const lines = list('job_materials')
+  const steps = list('job_steps')
   const products = list('products')
   const people = list('tradespeople')
   const enquiries = list('enquiries')
@@ -68,6 +116,12 @@ export function jobPlanRpc(
   const sortStages = () => stages.sort((a, b) => Number(a.position) - Number(b.position))
   const stage = () => stages.find((s) => s.id === b.p_stage_id)
   const line = () => lines.find((l) => l.id === b.p_line_id)
+  const step = () => steps.find((x) => x.id === b.p_step_id)
+  // A step's text as the server takes it: tidied, 2 to 120 characters, else null (22023).
+  const stepText = (v: unknown) => {
+    const t = tidy(v)
+    return t.length >= 2 && t.length <= 120 ? t : null
+  }
 
   const known = [
     'start_job_plan',
@@ -88,6 +142,12 @@ export function jobPlanRpc(
     'set_job_material_got',
     'remove_job_material',
     'find_products',
+    'add_job_steps',
+    'add_job_step',
+    'rename_job_step',
+    'move_job_step',
+    'set_job_step_done',
+    'remove_job_step',
   ]
   if (!known.includes(fn)) return null
   if (!actor.active) return { status: 403, body: { code: '42501', message: 'not allowed' } }
@@ -155,6 +215,7 @@ export function jobPlanRpc(
       if (!s) return missing('stage not found')
       stages.splice(stages.indexOf(s), 1)
       tables.job_materials = lines.filter((l) => l.stage_id !== s.id)
+      tables.job_steps = steps.filter((x) => x.stage_id !== s.id)
       return ok()
     }
     case 'set_job_stage_done': {
@@ -354,6 +415,68 @@ export function jobPlanRpc(
       const l = line()
       if (!l) return missing('line not found')
       l.got_at = b.p_got ? (l.got_at ?? new Date().toISOString()) : null
+      return ok()
+    }
+    case 'add_job_steps':
+    case 'add_job_step': {
+      const texts = fn === 'add_job_step' ? [b.p_text] : (b.p_texts as unknown[] | null)
+      if (!Array.isArray(texts) || texts.length === 0 || texts.length > 40) return bad('steps')
+      const s = stage()
+      if (!s) return missing('stage not found')
+      const tidied = texts.map(stepText)
+      // All or nothing, as in the one transaction on the server.
+      if (tidied.some((t) => t === null)) return bad('step text')
+      let next = Math.max(
+        0,
+        ...steps.filter((x) => x.stage_id === s.id).map((x) => Number(x.position)),
+      )
+      const ids = tidied.map((text) => {
+        const id = `step-${steps.length + 1}-${n()}`
+        steps.push({
+          id,
+          enquiry_id: s.enquiry_id,
+          stage_id: s.id,
+          text,
+          position: ++next,
+          done_at: null,
+          done_by_name: null,
+          created_at: new Date().toISOString(),
+        })
+        return id
+      })
+      return ok(fn === 'add_job_step' ? ids[0] : ids)
+    }
+    case 'rename_job_step': {
+      const text = stepText(b.p_text)
+      if (!text) return bad('step text')
+      const x = step()
+      if (!x) return missing('step not found')
+      x.text = text
+      return ok()
+    }
+    case 'move_job_step': {
+      if (b.p_by !== 1 && b.p_by !== -1) return bad('move')
+      const x = step()
+      if (!x) return missing('step not found')
+      const mine = steps
+        .filter((y) => y.stage_id === x.stage_id)
+        .sort((a, c) => Number(a.position) - Number(c.position))
+      const other = mine[mine.indexOf(x) + Number(b.p_by)]
+      if (other) [x.position, other.position] = [other.position, x.position]
+      return ok()
+    }
+    case 'set_job_step_done': {
+      if (typeof b.p_done !== 'boolean') return bad('done')
+      const x = step()
+      if (!x) return missing('step not found')
+      x.done_at = b.p_done ? (x.done_at ?? new Date().toISOString()) : null
+      x.done_by_name = b.p_done ? (x.done_by_name ?? actor.display_name) : null
+      return ok()
+    }
+    case 'remove_job_step': {
+      const x = step()
+      if (!x) return missing('step not found')
+      steps.splice(steps.indexOf(x), 1)
       return ok()
     }
     case 'remove_job_material': {

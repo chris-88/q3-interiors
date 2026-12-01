@@ -1,0 +1,56 @@
+-- DRAFT suggested steps for each template stage, for Dad to correct (2026-12-01). They are only
+-- offered on a stage with no steps yet, as chips, and nothing is added until he taps. Matched by
+-- stage name across every job type, so a correction is one line here in a new migration that
+-- repeats this update with his words (`update ... set steps = ... where name = ...`).
+update public.stage_templates t
+set steps = s.steps
+from (values
+  ('Strip out', array['Water and power off', 'Protect floors and the way through',
+    'Take out the old fittings', 'Strip tiles and boards back', 'Clear the waste to the skip']),
+  ('First fix plumbing', array['Water off and drained down', 'Run new feeds to the fittings',
+    'Move the waste for the new positions', 'Pressure test before tiling']),
+  ('First fix electrics', array['Power off and isolate the circuit', 'Run cables for lights and fan',
+    'Fit back boxes', 'Test before boarding']),
+  ('First fix plumbing and electrics', array['Mark out the new positions', 'Run new feeds and wastes',
+    'Run cables for sockets and lights', 'Pressure test before closing up']),
+  ('First fix', array['Run the cables', 'Run the pipes', 'Check everything before closing up']),
+  ('First fix electrics and data', array['Run power to the desks', 'Run the data cables',
+    'Fit back boxes and floor boxes', 'Test before closing up']),
+  ('Plastering', array['Board where needed', 'Skim the walls and ceiling', 'Leave to dry before painting']),
+  ('Plastering and boarding', array['Fit moisture-resistant boards', 'Tank the shower area',
+    'Skim the ceiling']),
+  ('Insulation and plastering', array['Fit the insulation', 'Board the walls and ceiling', 'Skim']),
+  ('Units and worktop', array['Check the walls are level', 'Fit the base units', 'Fit the wall units',
+    'Template and fit the worktop', 'Fit doors, drawers and handles']),
+  ('Tiling', array['Prime the walls and floor', 'Set out the first row', 'Tile the floor',
+    'Tile the walls', 'Grout and seal']),
+  ('Sanitaryware', array['Fit the toilet', 'Fit the vanity and tap', 'Fit the shower valve',
+    'Silicone', 'Test for leaks']),
+  ('Second fix', array['Fit sockets, switches and lights', 'Connect taps and appliances',
+    'Fit trims and skirting', 'Test everything works']),
+  ('Painting and finish', array['Fill and sand', 'Mist coat on new plaster',
+    'Two coats on walls and ceiling', 'Gloss the woodwork', 'Clean down and snag']),
+  ('Decoration', array['Fill and sand', 'Mist coat on new plaster', 'Two coats on walls and ceiling',
+    'Gloss the woodwork', 'Clean down']),
+  ('Painting and snagging', array['Fill and sand', 'Paint walls and ceilings', 'Paint the woodwork',
+    'Walk round with the customer', 'Fix the snags']),
+  ('Finishes', array['Fit doors and trims', 'Fit the kitchen or bathroom', 'Tile where needed']),
+  ('Groundworks and foundations', array['Mark out the footprint', 'Dig the foundations',
+    'Building control inspection', 'Pour the foundations', 'Lay the drains']),
+  ('Walls', array['Build up to the DPC', 'Lay the DPC', 'Build the walls to the wall plate',
+    'Fit lintels over the openings']),
+  ('Roof', array['Fit the wall plate', 'Put up the rafters or joists', 'Felt and batten',
+    'Tile or membrane', 'Fit gutters and downpipes']),
+  ('Windows and doors', array['Check the openings', 'Fit the frames', 'Seal around the frames']),
+  ('Floors', array['Check the floor is level', 'Screed or level', 'Lay the floor',
+    'Fit skirting and trims']),
+  ('Structure and floor', array['Check the joists with the engineer', 'Fit the new floor joists',
+    'Lay the floor boards']),
+  ('Stairs', array['Measure and order the stairs', 'Open up the ceiling', 'Fit the stairs and handrail']),
+  ('Roof windows', array['Mark out the openings', 'Cut and trim the rafters', 'Fit and flash the windows']),
+  ('Partitions and ceilings', array['Set out the partitions', 'Put up the studs or track',
+    'Board the partitions', 'Fit the ceiling grid and tiles']),
+  ('Fire and emergency lighting', array['Fit the fire alarm points', 'Fit the emergency lights',
+    'Test and get the certificate'])
+) s(name, steps)
+where t.name = s.name;

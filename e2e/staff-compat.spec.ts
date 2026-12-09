@@ -97,8 +97,9 @@ function seed(world: StaffWorld) {
       id: 'b-1',
       enquiry_id: 'e-1',
       state: 'awaiting_deposit',
-      starts_at: '2026-12-02T10:00:00Z',
-      ends_at: '2026-12-02T10:20:00Z',
+      // Upcoming whatever the day the suite runs (Appointments opens on Upcoming).
+      starts_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      ends_at: new Date(Date.now() + 7 * 86_400_000 + 20 * 60_000).toISOString(),
       failure_reason: null,
       calendar_event_id: 'q3b1',
       calendar_event_link: null,

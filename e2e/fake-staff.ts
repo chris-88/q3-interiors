@@ -65,6 +65,11 @@ export type StaffWorld = {
   visitOptions?: unknown
   /** What staff-booking's call_options returns (before a call: book a call for them). */
   callOptions?: unknown
+  /**
+   * The server's clock in ms, for specs that fix the page clock (page.clock); unset, real time.
+   * Without it a date-based check here drifts from the page's fixed day as the calendar moves.
+   */
+  now?: number
   /** staff-booking request bodies, in order. */
   staffBookingCalls?: Record<string, unknown>[]
   /** Hold each job plan line write this long (a slow save, for typing during it). */
@@ -458,12 +463,12 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
           (e) => e.id === b.p_enquiry_id,
         )
         if (!row) return json(route, 404, { code: 'P0002', message: 'enquiry not found' })
-        const at = new Date().toISOString()
+        const at = new Date(world.now ?? Date.now()).toISOString()
         const ahead = ((world.tables.bookings ?? []) as Record<string, unknown>[]).filter(
           (x) =>
             x.enquiry_id === row.id &&
             ['reserved', 'calendar_pending', 'confirmed'].includes(String(x.state)) &&
-            Date.parse(String(x.starts_at)) > Date.now(),
+            Date.parse(String(x.starts_at)) > (world.now ?? Date.now()),
         )
         const mode = (x: Record<string, unknown>) => (x.appointment_types as { mode: string }).mode
         if (ahead.some((x) => mode(x) === 'on_site'))
@@ -1109,7 +1114,7 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
         (b) =>
           b.enquiry_id === e.id &&
           ['reserved', 'calendar_pending', 'confirmed'].includes(String(b.state)) &&
-          Date.parse(String(b.starts_at)) > Date.now(),
+          Date.parse(String(b.starts_at)) > (world.now ?? Date.now()),
       )
       if (toCome) return json(route, 200, { status: 'already_booked' })
       if (input.action === 'call_options') return json(route, 200, world.callOptions)

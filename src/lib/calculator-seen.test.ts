@@ -98,6 +98,41 @@ describe('what they saw on the calculator', () => {
     expect(seen?.prompt).toBe(GENERIC_PROMPT)
   })
 
+  it('a job priced as one part says no parts count, and what it leaves out', () => {
+    const seen = calculatorSeen({
+      ...bathroom,
+      lines: [
+        {
+          type: 'extension',
+          label: 'Extension',
+          m2: 25,
+          size: 'typical',
+          parts: [{ key: 'build', label: 'Building the extension, finished inside' }],
+          left_out: ['Professional fees, planning and design'],
+        },
+      ],
+      calculator_rate_versions: {
+        ...bathroom.calculator_rate_versions,
+        rates: {
+          ...rates,
+          room_types: [
+            ...rates.room_types,
+            {
+              key: 'extension',
+              sizes: [{ key: 'typical', label: 'Typical', m2: 25 }],
+              parts: [{ key: 'build' }],
+              call_note: 'Ask whether they have planning or need it.',
+            },
+          ],
+        },
+      },
+    })
+    expect(seen?.chose).toEqual([
+      'Extension, typical size (about 25 m²); left out: professional fees, planning and design',
+    ])
+    expect(seen?.prompt).toBe('Ask whether they have planning or need it.')
+  })
+
   it('whole home by level and floor area', () => {
     const seen = calculatorSeen({
       ...bathroom,

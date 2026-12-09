@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import migrationSql from '../../migrations/20261209100000_price_calculator.sql?raw'
+import moreJobsSql from '../../migrations/20261211100000_calculator_more_jobs.sql?raw'
 import seed from './calculator-rates-v1.json'
+import moreJobs from './calculator-room-types-2026-12-09.json'
 import {
   calculate,
   calculateSchema,
@@ -296,5 +298,84 @@ describe('the seeded table', () => {
     const json = sql.match(/\$rates\$([\s\S]*?)\$rates\$/)?.[1]
     expect(json).toBeDefined()
     expect(JSON.parse(json!)).toEqual(seed)
+  })
+})
+
+describe('extension, attic and garage conversion (rates card v0.2.0)', () => {
+  // Version 1 with the three room types added, as the migration does to the current version.
+  const v2: Rates = ratesSchema.parse({ ...seed, room_types: [...seed.room_types, ...moreJobs] })
+  const t2 = (k: string) => v2.room_types.find((t) => t.key === k)!
+
+  it('the migration adds exactly these room types', () => {
+    const sql: string = moreJobsSql
+    const json = sql.match(/\$types\$([\s\S]*?)\$types\$/)?.[1]
+    expect(JSON.parse(json!)).toEqual(moreJobs)
+  })
+
+  it('worked checks, one per job (industry, before rounding)', () => {
+    expect(roomIndustry(t2('extension'), 25, ['build']).total).toEqual({ low: 67500, high: 85000 })
+    expect(roomIndustry(t2('attic'), 25, ['convert']).total).toEqual({ low: 35000, high: 47500 })
+    expect(roomIndustry(t2('garage'), 18, ['convert']).total).toEqual({ low: 19800, high: 30600 })
+  })
+
+  it('one part, nothing fixed: shown 5% under, rounded outward; the left-out words', () => {
+    const c = calculate(
+      req({
+        job: 'one_room',
+        rooms: [{ type: 'extension', size: { preset: 'typical' }, parts: ['build'] }],
+      }),
+      v2,
+    )
+    if ('status' in c) throw new Error(c.error)
+    // Q3 64,125 to 80,750.
+    expect(c.shown).toEqual({ low: 64000, high: 81000 })
+    expect(c.industry).toEqual({ low: 67000, high: 85000 })
+    expect(c.lines[0]?.left_out).toEqual([
+      'Professional fees, planning and design',
+      'A kitchen or bathroom fitted inside (priced as its own room)',
+    ])
+    expect(c.lines[0]?.parts).toHaveLength(1)
+  })
+
+  it('may be mixed into several rooms with the other room types', () => {
+    const c = calculate(
+      req({
+        job: 'several_rooms',
+        rooms: [
+          { type: 'extension', size: { m2: 30 }, parts: ['build'] },
+          { type: 'kitchen', size: { preset: 'typical' }, parts: all('kitchen') },
+          { type: 'garage', size: { preset: 'small' }, parts: ['convert'] },
+        ],
+      }),
+      v2,
+    )
+    if ('status' in c) throw new Error(c.error)
+    // Industry 81,000 + 16,800 + 16,500 = 114,300 to 102,000 + 28,800 + 25,500 = 156,300.
+    expect(c.industry).toEqual({ low: 114000, high: 157000 })
+    expect(c.shown).toEqual({ low: 108000, high: 149000 })
+  })
+
+  it('refuses a size outside the bounds and a part from another type', () => {
+    const one = (room: unknown) => calculate(req({ job: 'one_room', rooms: [room] }), v2)
+    expect(one({ type: 'extension', size: { m2: 81 }, parts: ['build'] })).toMatchObject({
+      error: 'invalid',
+      field: 'rooms.0.size',
+    })
+    expect(one({ type: 'garage', size: { m2: 20 }, parts: ['build'] })).toMatchObject({
+      error: 'unknown_option',
+    })
+  })
+
+  it('config lists them with their booking labels and no rates', () => {
+    const c = configOf({ version: 2, checkedMonth: '2026-12', showIndustry: false, rates: v2 })
+    expect(c.room_types.map((t) => [t.key, t.project_type_label])).toEqual([
+      ['bathroom', 'Bathroom'],
+      ['kitchen', 'Kitchen'],
+      ['other_room', 'Something else'],
+      ['extension', 'Extension'],
+      ['attic', 'Attic conversion'],
+      ['garage', 'Something else'],
+    ])
+    expect(JSON.stringify(c)).not.toContain('_eur')
   })
 })

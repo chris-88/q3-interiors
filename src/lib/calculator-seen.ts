@@ -165,7 +165,7 @@ export function calculatorSeen(raw: unknown): CalculatorSeen | null {
     const usual = type?.parts?.length ?? null
     const leftOut = each(text, l.left_out)
     const count =
-      on === null
+      on === null || (usual === 1 && on === 1)
         ? null
         : usual !== null && on <= usual
           ? on === usual

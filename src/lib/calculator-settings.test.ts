@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import moreJobs from '../../supabase/functions/_shared/calculator-room-types-2026-12-09.json'
 import v1 from '../../supabase/functions/_shared/calculator-rates-v1.json'
 import {
   figureProblems,
@@ -68,6 +69,25 @@ describe('the rate document as the admin edits it', () => {
     expect(monthProblem('2027-01', now)).toMatch(/January 2026 to this month/)
     expect(monthProblem('2025-12', now)).not.toBeNull()
     expect(monthProblem('soon', now)).not.toBeNull()
+  })
+})
+
+describe('extension, attic and garage conversion (one part each, nothing fixed)', () => {
+  const v2 = { ...v1, room_types: [...v1.room_types, ...moreJobs] } as RatesDoc
+  it('have no problems and read as the calculator reads them', () => {
+    expect(figureProblems(v2)).toEqual([])
+    expect(readable(v2)).not.toBeNull()
+  })
+  it('the worked example has no parts count: 25 m² extension, Q3 5% under', () => {
+    expect(roomExample(readable(v2)!, 'extension')).toEqual({
+      what: 'Typical extension, about 25 m²',
+      industry: { low: 67000, high: 85000 },
+      q3: { low: 64000, high: 81000 },
+      shown: { low: 64000, high: 81000 },
+    })
+    expect(roomExample(readable(v2)!, 'garage')?.what).toBe(
+      'Typical garage conversion, about 18 m²',
+    )
   })
 })
 

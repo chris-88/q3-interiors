@@ -250,12 +250,15 @@ export function roomExample(rates: Rates, typeKey: string): Example | null {
     rates,
   )
   if ('status' in r) return null
+  // A job priced as one part (an extension, a conversion) needs no parts count.
   const parts =
-    on.length === type.parts.length
-      ? `all ${on.length} parts`
-      : `${on.length} of ${type.parts.length} parts`
+    type.parts.length === 1
+      ? ''
+      : on.length === type.parts.length
+        ? `, all ${on.length} parts`
+        : `, ${on.length} of ${type.parts.length} parts`
   return {
-    what: `${size.label} ${lowerFirst(type.label)}, about ${size.m2} m², ${parts}`,
+    what: `${size.label} ${lowerFirst(type.label)}, about ${size.m2} m²${parts}`,
     industry: r.industry,
     q3: r.q3,
     shown: r.shown,

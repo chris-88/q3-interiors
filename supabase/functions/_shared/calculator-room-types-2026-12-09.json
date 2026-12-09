@@ -1,0 +1,86 @@
+[
+  {
+    "key": "extension",
+    "label": "Extension",
+    "hint": "Single storey",
+    "project_type_label": "Extension",
+    "q3_percent": -5,
+    "min_m2": 5,
+    "max_m2": 80,
+    "sizes": [
+      { "key": "small", "label": "Small", "m2": 15 },
+      { "key": "typical", "label": "Typical", "m2": 25 },
+      { "key": "large", "label": "Large", "m2": 40 }
+    ],
+    "parts": [
+      {
+        "key": "build",
+        "label": "Building the extension, finished inside",
+        "default_on": true,
+        "per_m2_low_eur": 2700,
+        "per_m2_high_eur": 3400
+      }
+    ],
+    "always_left_out": [
+      "Professional fees, planning and design",
+      "A kitchen or bathroom fitted inside (priced as its own room)"
+    ],
+    "call_note": "Ask whether they have planning or need it, and what goes in it; a kitchen or bathroom inside is priced as its own room."
+  },
+  {
+    "key": "attic",
+    "label": "Attic conversion",
+    "hint": null,
+    "project_type_label": "Attic conversion",
+    "q3_percent": -5,
+    "min_m2": 8,
+    "max_m2": 80,
+    "sizes": [
+      { "key": "small", "label": "Small", "m2": 15 },
+      { "key": "typical", "label": "Typical", "m2": 25 },
+      { "key": "large", "label": "Large", "m2": 40 }
+    ],
+    "parts": [
+      {
+        "key": "convert",
+        "label": "Converting the attic, finished inside",
+        "default_on": true,
+        "per_m2_low_eur": 1400,
+        "per_m2_high_eur": 1900
+      }
+    ],
+    "always_left_out": [
+      "Professional fees, planning and design",
+      "A kitchen or bathroom fitted inside (priced as its own room)"
+    ],
+    "call_note": "Ask about head height, the stairs and what the room is for; the figure is thin, from per-job prices."
+  },
+  {
+    "key": "garage",
+    "label": "Garage conversion",
+    "hint": null,
+    "project_type_label": "Something else",
+    "q3_percent": -5,
+    "min_m2": 8,
+    "max_m2": 50,
+    "sizes": [
+      { "key": "small", "label": "Small", "m2": 15 },
+      { "key": "typical", "label": "Typical", "m2": 18 },
+      { "key": "large", "label": "Large", "m2": 25 }
+    ],
+    "parts": [
+      {
+        "key": "convert",
+        "label": "Converting the garage, finished inside",
+        "default_on": true,
+        "per_m2_low_eur": 1100,
+        "per_m2_high_eur": 1700
+      }
+    ],
+    "always_left_out": [
+      "Professional fees, planning and design",
+      "A kitchen or bathroom fitted inside (priced as its own room)"
+    ],
+    "call_note": "Ask whether the garage is attached, what the walls and floor are like, and what the room is for; the figure is thin."
+  }
+]

@@ -69,7 +69,16 @@ Response `200`:
 ```
 
 - No rates, no percentages and no switch are ever in `config`.
-- First release room types: `bathroom`, `kitchen`, `other_room` ("Another room": bedroom, living room, utility, hall and stairs; its `project_type_label` is "Something else"). Extension, attic and garage are not in it.
+- Room types, in order: `bathroom`, `kitchen`, `other_room` ("Another room": bedroom, living room, utility, hall and stairs; `project_type_label` "Something else"), and from 2026-12-11 (rates card v0.2.0) three jobs priced by new or converted floor area:
+
+  | `key`       | `label`           | `hint`        | `project_type_label` | Sizes (small, typical, large) | `min_m2` to `max_m2` | The one part (`key`)                              |
+  | ----------- | ----------------- | ------------- | -------------------- | ----------------------------- | -------------------- | ------------------------------------------------- |
+  | `extension` | Extension         | Single storey | Extension            | 15, 25, 40 m²                 | 5 to 80              | `build`: Building the extension, finished inside  |
+  | `attic`     | Attic conversion  | (none)        | Attic conversion     | 15, 25, 40 m²                 | 8 to 80              | `convert`: Converting the attic, finished inside  |
+  | `garage`    | Garage conversion | (none)        | Something else       | 15, 18, 25 m²                 | 8 to 50              | `convert`: Converting the garage, finished inside |
+
+  Each has `always_left_out` "Professional fees, planning and design" and "A kitchen or bathroom fitted inside (priced as its own room)". Their one part is on to start and is the only part, so the page may show no parts step for them (send `parts: ["build"]` or `["convert"]`, the part list from `config`). The booking form has no garage option, so a garage conversion books as "Something else".
+
 - `project_type_label` is the exact label to put in the booking link's `project_type`.
 - `always_left_out` lists what the room's figure never covers ("Appliances" for a kitchen; "Fitted wardrobes and other fitted furniture" for another room), to say under the result.
 - **Forward compatibility (the page must hold to this):**
@@ -105,7 +114,7 @@ Request:
 }
 ```
 
-- `job`: `one_room` (exactly one room), `several_rooms` (one to 8 rooms; the sum, no discount) or `whole_home` (then `home` in place of `rooms`: `{"level": "full", "m2": 100}`).
+- `job`: `one_room` (exactly one room), `several_rooms` (one to 8 rooms of any room type, extension and conversions included (**Decided**), e.g. an extension with a new kitchen; the sum, no discount) or `whole_home` (then `home` in place of `rooms`: `{"level": "full", "m2": 100}`).
 - `size`: `{"preset": "<size key>"}` or `{"m2": <number>}` within the room type's `min_m2` to `max_m2`, at most one decimal place.
 - `parts`: the keys switched on, at least one. Parts not listed are off and are said under "left out".
 - `version`: the `version` from `config` (optional). **Decided:** the sum always uses the current table; if `version` is given and is no longer current, the response still succeeds and its own `version` tells the page to refresh `config` before the next ask.
@@ -169,7 +178,7 @@ Every error is JSON `{"error": "<code>"}`, sometimes with `field` (a dotted path
 - Several rooms: the sum of the rooms, for industry and for Q3.
 - Rounding, once, on the job's totals (and on each room's `shown`): outward, the low down and the high up, to €500 below €20,000 and to €1,000 from €20,000. Each end is rounded by its own size.
 - All figures are euro, VAT included (13.5%), Dublin.
-- The arithmetic is one module, `supabase/functions/_shared/calculator.ts`, unit tested with the rate card's worked checks.
+- The arithmetic is one module, `supabase/functions/_shared/calculator.ts`, unit tested with the rate card's worked checks: a 5 m² bathroom with every part is €9,600 to €13,250 (industry, before rounding); a 12 m² kitchen €16,800 to €28,800; a 100 m² whole home at Full €160,000 to €250,000; a 25 m² extension €67,500 to €85,000 (shown €64,000 to €81,000); a 25 m² attic €35,000 to €47,500; an 18 m² garage €19,800 to €30,600.
 
 ## What is stored
 

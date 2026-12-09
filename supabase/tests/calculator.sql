@@ -34,6 +34,31 @@ select pg_temp.expect((select show_industry = false and checked_month = date '20
   and jsonb_path_query_array(rates, '$.whole_home.levels[*].key') = '["light", "mid", "full"]'
   from public.calculator_rate_versions where version = 1), 'version 1 as approved');
 
+-- Extension, attic and garage conversion (migration 20261211100000): added to the version before
+-- as the next version, everything else unchanged; each one part per m², on to start.
+select pg_temp.expect((
+  select a.version = b.version + 1
+    and a.checked_month = b.checked_month and a.show_industry = b.show_industry
+    and a.rates - 'room_types' = b.rates - 'room_types'
+    and (select jsonb_agg(t order by i) from jsonb_array_elements(a.rates -> 'room_types') with ordinality x (t, i)
+         where t ->> 'key' not in ('extension', 'attic', 'garage')) = b.rates -> 'room_types'
+    and (select jsonb_agg(t ->> 'key' order by i) from jsonb_array_elements(a.rates -> 'room_types') with ordinality x (t, i)
+         where t ->> 'key' in ('extension', 'attic', 'garage')) = '["extension", "attic", "garage"]'
+  from public.calculator_rate_versions a
+  join public.calculator_rate_versions b on b.version = a.version - 1
+  where a.note like 'Added extension, attic conversion and garage conversion%'),
+  'the three jobs were added to the version before, nothing else changed');
+select pg_temp.expect(not exists (
+  select 1 from jsonb_array_elements((select rates -> 'room_types' from public.calculator_rate_versions
+                                      order by version desc limit 1)) t
+  where t ->> 'key' in ('extension', 'attic', 'garage')
+    and (jsonb_array_length(t -> 'parts') <> 1 or t #>> '{parts,0,fixed_low_eur}' is not null
+         or (t #>> '{max_m2}')::numeric < case t ->> 'key' when 'extension' then 60 else 25 end)),
+  'each is one per m² part, and an extension may be 60 m² or more');
+select pg_temp.expect((select count(*) = 3 from jsonb_array_elements((select rates -> 'room_types'
+  from public.calculator_rate_versions order by version desc limit 1)) t
+  where t ->> 'key' in ('extension', 'attic', 'garage')), 'the current version has all three');
+
 -- The table refuses nonsense.
 select pg_temp.expect_error($q$insert into public.calculator_rate_versions (version, checked_month, rates)
   values (999, date '2026-12-15', '{"room_types": [], "whole_home": {}, "rounding": {}}')$q$, '23514');

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { publishedForms } from '../src/forms/published.ts'
+import moreJobs from '../supabase/functions/_shared/calculator-room-types-2026-12-09.json' with { type: 'json' }
 import { seedRateVersions } from './fake-calculator'
 import { installFakeStaff, nowCard, openActions, signIn, staffWorld } from './fake-staff'
 
@@ -387,4 +388,37 @@ test('staff see "Admins only" and no link to the price calculator settings', asy
   await expect(page.getByRole('heading', { name: 'Admins only' })).toBeVisible()
   await page.goto('/#/settings')
   await expect(page.getByRole('link', { name: /Price calculator/ })).toHaveCount(0)
+})
+
+test('extension, attic and garage conversion get their own folds, with no code for them', async ({
+  page,
+}) => {
+  const world = staffWorld()
+  // Version 2 as the migration makes it: version 1 with the three jobs added.
+  const [v1] = seedRateVersions()
+  const rates = v1!.rates as { room_types: unknown[] }
+  world.tables.calculator_rate_versions = [
+    v1!,
+    {
+      ...v1!,
+      version: 2,
+      rates: { ...rates, room_types: [...rates.room_types, ...structuredClone(moreJobs)] },
+      note: 'Added extension, attic conversion and garage conversion',
+      created_at: '2026-12-11T10:00:00+00:00',
+    },
+  ]
+  await page.clock.setFixedTime(new Date(NOW))
+  await installFakeStaff(page, world)
+  await page.goto('/#/settings/calculator')
+  await signIn(page, 'admin@example.com', 'correct horse battery staple')
+  await expect(page.getByText(/^Version 2, last changed/)).toBeVisible()
+  await expect(fold(page, 'Extension').locator('summary')).toContainText(
+    '5% under · €64,000 to €81,000',
+  )
+  await expect(fold(page, 'Attic conversion').locator('summary')).toContainText('5% under')
+  await expect(fold(page, 'Garage conversion').locator('summary')).toContainText('5% under')
+  await fold(page, 'Extension').locator('summary').click()
+  await expect(fold(page, 'Extension')).toContainText('Typical extension, about 25 m²')
+  await expect(fold(page, 'Extension')).not.toContainText('parts,')
+  await shot(page, 'calculator-settings-more-jobs-390')
 })

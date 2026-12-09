@@ -28,6 +28,7 @@ import type {
 } from './types.ts'
 import type { AccountStore, StaffAccount } from './staff-accounts.ts'
 import type { BridgeDb, EventStatus, PrefillRaw } from './estimates-bridge.ts'
+import type { CalculatorDb } from './calculator.ts'
 
 let shared: ReturnType<typeof postgres> | null = null
 
@@ -456,3 +457,39 @@ export const bridgeStore: BridgeDb = {
   },
 }
 const BRIDGE_LIMIT = 600
+
+/** The price calculator's store, bound to one caller's address hash (never the address). */
+export function calculatorDb(addrHash: string): CalculatorDb {
+  const q = sql()
+  return {
+    async currentRates() {
+      const [row] = await q`select version, to_char(checked_month, 'YYYY-MM') as month,
+        show_industry, rates from public.calculator_rate_versions order by version desc limit 1`
+      if (!row) return null
+      return {
+        version: Number(row.version),
+        checkedMonth: String(row.month),
+        showIndustry: Boolean(row.show_industry),
+        rates: row.rates,
+      }
+    },
+    async save(c) {
+      await q`insert into public.calculations (id, rate_version, job, answers, lines,
+        industry_low_eur, industry_high_eur, q3_low_eur, q3_high_eur, shown_low_eur, shown_high_eur,
+        source, utm_source, utm_medium, utm_campaign, utm_content, utm_term)
+        values (${c.id}, ${c.rateVersion}, ${c.job}, ${q.json(c.answers as never)},
+          ${q.json(c.lines as never)}, ${c.industry.low}, ${c.industry.high}, ${c.q3.low},
+          ${c.q3.high}, ${c.shown.low}, ${c.shown.high}, ${c.source}, ${c.utm.source},
+          ${c.utm.medium}, ${c.utm.campaign}, ${c.utm.content}, ${c.utm.term})`
+    },
+    async limit(bucket) {
+      const write = bucket === 'write'
+      const [row] = await q`select calculator_limit_per_hour as w, booking_read_limit_per_hour as r
+        from public.booking_settings limit 1`
+      const n = Number((write ? row?.w : row?.r) ?? (write ? 60 : 300))
+      const [ok] = await q`select private.rate_limit_take(${write ? 'calculator' : 'booking_read'},
+        ${addrHash}, ${null}, ${n}) as ok`
+      return Boolean(ok?.ok)
+    },
+  }
+}

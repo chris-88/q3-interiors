@@ -155,6 +155,25 @@ check "staff-accounts refuses a password change from anon" '{"error":"forbidden"
     -d '{"action":"set_password","password":"aaaaaaaaaaaaaaaa"}')"
 check "forgot password validates the address" '{"error":"invalid_email"}' \
   "$(curl -s -X POST "$functions/staff-accounts" "${headers[@]}" -d '{"action":"forgot","email":"nope"}')"
+# The price calculator: refuses another site and a bad request; config carries no rates. None of
+# these stores a calculation.
+check "calculator refuses another site's origin" '{"error":"origin_not_allowed"}' \
+  "$(curl -s -X POST "$functions/calculator" "${headers[@]}" -H 'Origin: https://evil.example' \
+    -d '{"action":"config"}')"
+check "calculator refuses an unknown action" '{"error":"bad_request"}' \
+  "$(curl -s -X POST "$functions/calculator" "${headers[@]}" -H 'Origin: https://q3interiors.ie' \
+    -d '{"action":"rates"}')"
+check "calculator refuses a job it does not know" '{"error":"invalid","field":"job"}' \
+  "$(curl -s -X POST "$functions/calculator" "${headers[@]}" -H 'Origin: https://q3interiors.ie' \
+    -d '{"action":"calculate","job":"castle"}')"
+calc_config="$(curl -s -X POST "$functions/calculator" "${headers[@]}" -H 'Origin: https://q3interiors.ie' \
+  -d '{"action":"config"}')"
+if [[ "$calc_config" == *'"room_types"'* && "$calc_config" != *_eur* && "$calc_config" != *percent* && "$calc_config" != *industry* ]]; then
+  echo "ok    calculator config has no rates"
+else
+  echo "FAIL  calculator config: ${calc_config:0:160}"
+  fail=1
+fi
 check "the OAuth callback is reachable without a JWT and refuses a bad state" \
   "https://staff.q3interiors.ie/#/settings?calendar=error&reason=expired" \
   "$(curl -s -o /dev/null -w '%{redirect_url}' "$functions/google-oauth-callback?state=bad&code=x")"

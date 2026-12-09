@@ -3,6 +3,7 @@ import { enquiryV2 } from '@/forms/enquiry/v2'
 import { currentEnquiryForm, enquiryV3 } from '@/forms/enquiry/v3'
 import {
   cleanedAddress,
+  clearInspiration,
   parseEntry,
   projectTypeFromLabel,
   readEntry,
@@ -40,8 +41,19 @@ describe('parseEntry', () => {
       projectType: null,
       inspiration: 'fairview',
       fromWebsite: true,
+      calculation: null,
     })
     expect(parseEntry(url('?appointment=call', '#/?appointment=visit'), form).route).toBe('phone')
+  })
+  it('takes a calculation id only when it is a UUID', () => {
+    const id = '6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b'
+    expect(parseEntry(url(`?appointment=call&calc=${id}`), form).calculation).toBe(id)
+    expect(parseEntry(url(`?appointment=call&calc=${id.toUpperCase()}`), form).calculation).toBe(id)
+    expect(parseEntry(url('?appointment=call&calc=12345'), form).calculation).toBeNull()
+    expect(
+      parseEntry(url('?appointment=call&calc=Bathroom%20%E2%82%AC9000'), form).calculation,
+    ).toBeNull()
+    expect(parseEntry(url('?appointment=call'), form).calculation).toBeNull()
   })
   it('accepts only known project slugs', () => {
     for (const p of WEBSITE_PROJECTS)
@@ -122,6 +134,7 @@ describe('takeEntry', () => {
       inspiration: 'fairview',
       fromWebsite: true,
       pendingProjectType: 'kitchen',
+      calculation: null,
     })
     takePendingProjectType(storage)
     expect(readEntry(storage).pendingProjectType).toBeNull()
@@ -130,6 +143,23 @@ describe('takeEntry', () => {
     takeEntry(storage, form, again.location, again.history)
     expect(again.replaced).toEqual([])
     expect(readEntry(storage).inspiration).toBe('fairview')
+  })
+  it('keeps a calculation for the tab, takes calc out of the address, and clears it once saved', () => {
+    const storage = memoryStorage()
+    const id = '6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b'
+    const w = fakeWindow(
+      `?appointment=call&project_type=Bathroom&calc=${id}&utm_source=q3website&utm_content=calculator`,
+    )
+    takeEntry(storage, form, w.location, w.history)
+    expect(w.replaced).toEqual([
+      '/?utm_source=q3website&utm_content=calculator#/enquire?type=phone',
+    ])
+    expect(readEntry(storage).calculation).toBe(id)
+    clearInspiration(storage)
+    expect(readEntry(storage).calculation).toBeNull()
+    // A stored value that is not a UUID is dropped on read.
+    storage.set('q3.entry', JSON.stringify({ ...readEntry(storage), calculation: 'nonsense' }))
+    expect(readEntry(storage).calculation).toBeNull()
   })
   it('a plain Instagram arrival records nothing and does not touch the address', () => {
     const storage = memoryStorage()

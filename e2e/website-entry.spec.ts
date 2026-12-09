@@ -109,6 +109,39 @@ test('a visit from a project page shows the project, suggests the type, and save
   })
 })
 
+test('a link from the price calculator carries calc to the enquiry, on a call or a visit', async ({
+  context: browser,
+}) => {
+  const id = '6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b'
+  for (const route of ['call', 'visit'] as const) {
+    const page = await browser.newPage()
+    const { submitBodies } = await installFakeBackend(page)
+    await page.goto(
+      `/?appointment=${route}&project_type=Bathroom&calc=${id}&utm_source=q3website&utm_medium=referral&utm_content=calculator`,
+    )
+    await expect(project(page)).toBeVisible()
+    await expect(page.getByRole('radio', { name: 'Bathroom' })).toBeChecked()
+    // calc is taken out of the address; the tags stay.
+    await expect
+      .poll(() => new URL(page.url()).search)
+      .toBe('?utm_source=q3website&utm_medium=referral&utm_content=calculator')
+    await page.getByLabel('Town or Eircode').fill('Dublin 7')
+    await page.reload()
+    await sendDetails(page, route)
+    expect(submitBodies.at(-1)).toMatchObject({ p_calculation_id: id })
+    await page.close()
+  }
+  // A malformed id is ignored, never an error.
+  const page = await browser.newPage()
+  const { submitBodies } = await installFakeBackend(page)
+  await page.goto('/?appointment=call&calc=not-an-id')
+  await expect(project(page)).toBeVisible()
+  await page.getByRole('radio', { name: 'Kitchen' }).check()
+  await page.getByLabel('Town or Eircode').fill('Dublin 7')
+  await sendDetails(page, 'call')
+  expect(submitBodies.at(-1)).not.toHaveProperty('p_calculation_id')
+})
+
 const LABELS: [string, string][] = [
   ['Kitchen', 'Kitchen'],
   ['bathroom', 'Bathroom'],

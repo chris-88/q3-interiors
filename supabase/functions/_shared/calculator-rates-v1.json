@@ -1,0 +1,208 @@
+{
+  "rounding": { "small_step_eur": 500, "large_step_eur": 1000, "threshold_eur": 20000 },
+  "one_room_label": "One room",
+  "room_types": [
+    {
+      "key": "bathroom",
+      "label": "Bathroom",
+      "hint": "Also an en suite or a downstairs toilet",
+      "project_type_label": "Bathroom",
+      "q3_percent": -5,
+      "min_m2": 1,
+      "max_m2": 30,
+      "sizes": [
+        { "key": "small", "label": "Small", "m2": 3 },
+        { "key": "typical", "label": "Typical", "m2": 5 },
+        { "key": "large", "label": "Large", "m2": 8 }
+      ],
+      "parts": [
+        {
+          "key": "strip_out",
+          "label": "Strip out the old room",
+          "default_on": true,
+          "fixed_low_eur": 700,
+          "fixed_high_eur": 900
+        },
+        {
+          "key": "plumbing",
+          "label": "Plumbing",
+          "default_on": true,
+          "fixed_low_eur": 1400,
+          "fixed_high_eur": 2000
+        },
+        {
+          "key": "suite",
+          "label": "New suite and fittings",
+          "default_on": true,
+          "fixed_low_eur": 3300,
+          "fixed_high_eur": 3600
+        },
+        {
+          "key": "electrics",
+          "label": "Electrics and lighting",
+          "default_on": true,
+          "fixed_low_eur": 700,
+          "fixed_high_eur": 1000
+        },
+        {
+          "key": "wall_tiles",
+          "label": "Wall tiles",
+          "default_on": true,
+          "per_m2_low_eur": 340,
+          "per_m2_high_eur": 570
+        },
+        {
+          "key": "floor",
+          "label": "Floor",
+          "default_on": true,
+          "per_m2_low_eur": 75,
+          "per_m2_high_eur": 120
+        },
+        {
+          "key": "plaster_paint",
+          "label": "Plaster, paint and making good",
+          "default_on": true,
+          "per_m2_low_eur": 285,
+          "per_m2_high_eur": 460
+        }
+      ],
+      "always_left_out": [],
+      "call_note": "Ask what fittings they have in mind; the range assumes mid-range fittings."
+    },
+    {
+      "key": "kitchen",
+      "label": "Kitchen",
+      "hint": null,
+      "project_type_label": "Kitchen",
+      "q3_percent": -5,
+      "min_m2": 3,
+      "max_m2": 60,
+      "sizes": [
+        { "key": "small", "label": "Small", "m2": 7 },
+        { "key": "typical", "label": "Typical", "m2": 12 },
+        { "key": "large", "label": "Large", "m2": 20 }
+      ],
+      "parts": [
+        {
+          "key": "strip_out",
+          "label": "Strip out the old kitchen",
+          "default_on": true,
+          "per_m2_low_eur": 100,
+          "per_m2_high_eur": 150
+        },
+        {
+          "key": "units",
+          "label": "Units, worktops and fitting",
+          "default_on": true,
+          "per_m2_low_eur": 850,
+          "per_m2_high_eur": 1450
+        },
+        {
+          "key": "plumbing_electrics",
+          "label": "Plumbing and electrics",
+          "default_on": true,
+          "per_m2_low_eur": 200,
+          "per_m2_high_eur": 350
+        },
+        {
+          "key": "splashback",
+          "label": "Splashback and wall tiles",
+          "default_on": true,
+          "per_m2_low_eur": 50,
+          "per_m2_high_eur": 100
+        },
+        {
+          "key": "floor",
+          "label": "Floor",
+          "default_on": true,
+          "per_m2_low_eur": 100,
+          "per_m2_high_eur": 180
+        },
+        {
+          "key": "plaster_paint",
+          "label": "Plaster and paint",
+          "default_on": true,
+          "per_m2_low_eur": 100,
+          "per_m2_high_eur": 170
+        }
+      ],
+      "always_left_out": ["Appliances"],
+      "call_note": null
+    },
+    {
+      "key": "other_room",
+      "label": "Another room",
+      "hint": "Bedroom, living room, utility, hall and stairs",
+      "project_type_label": "Something else",
+      "q3_percent": -5,
+      "min_m2": 3,
+      "max_m2": 80,
+      "sizes": [
+        { "key": "small", "label": "Small", "m2": 9 },
+        { "key": "typical", "label": "Typical", "m2": 14 },
+        { "key": "large", "label": "Large", "m2": 22 }
+      ],
+      "parts": [
+        {
+          "key": "plaster",
+          "label": "Plaster skim",
+          "default_on": true,
+          "per_m2_low_eur": 25,
+          "per_m2_high_eur": 50
+        },
+        {
+          "key": "paint",
+          "label": "Paint",
+          "default_on": true,
+          "per_m2_low_eur": 25,
+          "per_m2_high_eur": 45
+        },
+        {
+          "key": "floor",
+          "label": "Floor",
+          "default_on": true,
+          "per_m2_low_eur": 50,
+          "per_m2_high_eur": 115
+        }
+      ],
+      "always_left_out": ["Fitted wardrobes and other fitted furniture"],
+      "call_note": null
+    }
+  ],
+  "whole_home": {
+    "label": "Whole home renovation",
+    "project_type_label": "Whole home renovation",
+    "q3_percent": -5,
+    "min_m2": 20,
+    "max_m2": 600,
+    "levels": [
+      {
+        "key": "light",
+        "label": "Light refresh",
+        "hint": "Paint, floors, small repairs",
+        "per_m2_low_eur": 550,
+        "per_m2_high_eur": 950
+      },
+      {
+        "key": "mid",
+        "label": "Mid",
+        "hint": "New kitchen and bathrooms, floors, decoration",
+        "per_m2_low_eur": 950,
+        "per_m2_high_eur": 1600
+      },
+      {
+        "key": "full",
+        "label": "Full",
+        "hint": "Rewire, replumb, insulation, windows as well",
+        "per_m2_low_eur": 1600,
+        "per_m2_high_eur": 2500
+      }
+    ],
+    "call_note": null
+  },
+  "several_rooms": {
+    "label": "Several rooms",
+    "project_type_label": "Several rooms",
+    "max_rooms": 8
+  }
+}

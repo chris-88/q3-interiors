@@ -18,6 +18,8 @@ export type SubmitEnquiryInput = {
   sessionId?: string | null
   /** The website project slug the visitor came from (known slugs only), or null. */
   inspiration?: string | null
+  /** The price calculation the visitor came from (a UUID), or null. */
+  calculationId?: string | null
 }
 
 const submittedSchema = z.object({
@@ -45,6 +47,7 @@ export async function submitEnquiry(input: SubmitEnquiryInput): Promise<Submitte
     p_session_id: input.sessionId ?? null,
     // Sent only when there is one, so an ordinary submission matches every signature.
     ...(input.inspiration ? { p_inspiration: input.inspiration } : {}),
+    ...(input.calculationId ? { p_calculation_id: input.calculationId } : {}),
   })
   if (error) {
     if (error.code === 'PT429' || error.message === 'rate_limited') throw new RateLimitedError()

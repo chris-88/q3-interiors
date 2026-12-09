@@ -7,7 +7,8 @@ import { findProject } from './website'
 /*
  * Arriving from the website (phase 1 of the website brief). A project page or the homepage links
  * to `https://book.q3interiors.ie/?appointment=call|visit[&inspiration=<slug>]
- * [&project_type=<label>][&utm_*]`. At boot (`takeEntry`, before the router renders) the
+ * [&project_type=<label>][&calc=<id>][&utm_*]`. `calc` is a price calculation's random id from
+ * the website's price calculator (docs/calculator.md); it is carried to the saved enquiry. At boot (`takeEntry`, before the router renders) the
  * parameters are read from the real query string or from inside the hash route, kept for this
  * tab, and removed from the address bar; a known route opens the Project screen in the same tab
  * (`#/enquire?type=…`, which the enquiry page takes into the draft and drops, as for the landing
@@ -15,7 +16,15 @@ import { findProject } from './website'
  * Nothing personal is ever read from or written to the URL.
  */
 
-export const ENTRY_KEYS = ['appointment', 'type', 'inspiration', 'project_type'] as const
+export const ENTRY_KEYS = ['appointment', 'type', 'inspiration', 'project_type', 'calc'] as const
+
+/** A calculation id is a UUID; anything else in `calc` is ignored. */
+const CALC_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+export function calculationId(value: string | null | undefined): string | null {
+  const v = (value ?? '').trim().toLowerCase()
+  return CALC_ID.test(v) ? v : null
+}
 
 export type Entry = {
   /** The route to open, from `appointment` (call, visit) or the older `type` (phone, on_site). */
@@ -26,6 +35,8 @@ export type Entry = {
   inspiration: string | null
   /** The link came from the website (any `appointment` value, or a known project). */
   fromWebsite: boolean
+  /** The price calculation the visitor came from (`calc`, a UUID), or null. */
+  calculation: string | null
 }
 
 type UrlParts = { search: string; hash: string }
@@ -73,6 +84,7 @@ export function parseEntry(url: UrlParts, form: FormDefinition): Entry {
     projectType: projectTypeFromLabel(form, get('project_type')),
     inspiration,
     fromWebsite: get('appointment') !== null || inspiration !== null,
+    calculation: calculationId(get('calc')),
   }
 }
 
@@ -117,10 +129,17 @@ const contextSchema = z.object({
   fromWebsite: z.boolean(),
   /** A project type still to be put into the draft (taken once by the enquiry page). */
   pendingProjectType: z.string().nullable(),
+  /** The price calculation to save with the enquiry (absent before 2026-12-09). */
+  calculation: z.string().nullable().default(null),
 })
 export type EntryContext = z.infer<typeof contextSchema>
 
-const EMPTY: EntryContext = { inspiration: null, fromWebsite: false, pendingProjectType: null }
+const EMPTY: EntryContext = {
+  inspiration: null,
+  fromWebsite: false,
+  pendingProjectType: null,
+  calculation: null,
+}
 
 // Survives storage that is blocked, for this page view.
 let memory: EntryContext = EMPTY
@@ -129,7 +148,11 @@ export function readEntry(storage: SafeStorage): EntryContext {
   const parsed = contextSchema.safeParse(readJson(storage, KEY))
   if (!parsed.success) return memory
   // A known slug only: a project removed from the list is dropped.
-  return { ...parsed.data, inspiration: findProject(parsed.data.inspiration)?.slug ?? null }
+  return {
+    ...parsed.data,
+    inspiration: findProject(parsed.data.inspiration)?.slug ?? null,
+    calculation: calculationId(parsed.data.calculation),
+  }
 }
 
 export function writeEntry(storage: SafeStorage, context: EntryContext) {
@@ -144,9 +167,9 @@ export function takePendingProjectType(storage: SafeStorage) {
     writeEntry(storage, { ...current, pendingProjectType: null })
 }
 
-/** After a successful submission the project has been saved with it. */
+/** After a successful submission the project and the calculation have been saved with it. */
 export function clearInspiration(storage: SafeStorage) {
-  writeEntry(storage, { ...readEntry(storage), inspiration: null })
+  writeEntry(storage, { ...readEntry(storage), inspiration: null, calculation: null })
 }
 
 /**
@@ -167,11 +190,14 @@ export function takeEntry(
   }
   const entry = parseEntry(url, form)
   const before = readEntry(storage)
-  if (entry.fromWebsite || entry.projectType) {
+  if (entry.fromWebsite || entry.projectType || entry.calculation) {
     writeEntry(storage, {
       inspiration: entry.fromWebsite ? entry.inspiration : before.inspiration,
       fromWebsite: before.fromWebsite || entry.fromWebsite,
       pendingProjectType: entry.projectType,
+      calculation: entry.fromWebsite
+        ? entry.calculation
+        : (entry.calculation ?? before.calculation),
     })
   }
   const address = cleanedAddress(url, entry)

@@ -179,6 +179,7 @@ export function EnquiryPage({ form = currentEnquiryForm, ...stores }: Props) {
         trap,
         sessionId: currentVisitId(sessionStore),
         inspiration: inspiration?.slug ?? null,
+        calculationId: entry.calculation,
       },
       {
         onSuccess: ({ reference, accessToken }) => {

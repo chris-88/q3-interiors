@@ -14,6 +14,7 @@ import { BookingRulesPage } from './booking-rules-page'
 import { CampaignsPage } from './campaigns-page'
 import { WordingPage } from './wording-page'
 import { BusinessPage } from './business-page'
+import { CalculatorSettingsPage } from './calculator-settings-page'
 // oxlint-disable-next-line react/only-export-components
 export {
   ForgotPasswordPage as StaffForgotRoute,
@@ -98,6 +99,14 @@ export function StaffBusinessRoute() {
   return (
     <StaffArea>
       <BusinessPage />
+    </StaffArea>
+  )
+}
+
+export function StaffCalculatorSettingsRoute() {
+  return (
+    <StaffArea>
+      <CalculatorSettingsPage />
     </StaffArea>
   )
 }

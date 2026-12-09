@@ -17,7 +17,7 @@ Authorization: Bearer <the same anon key>
 - **Anon key:** the stack's functions router checks for a JWT, and the anon key satisfies it. It is the same public key the booking site already ships; it grants nothing else (anon has no table access). The website reads it from its own build-time config.
 - **CORS:** the gateway answers the preflight for any origin. The function itself refuses a request whose `Origin` header is present and not allowed, with `403 {"error":"origin_not_allowed"}`. **Decided:** allowed origins are `https://q3interiors.ie` and any `http://127.0.0.1:<port>` or `http://localhost:<port>` (the website's `astro preview` on 4321, moved by `E2E_PORT`). A request with no `Origin` header (a server, `curl`, the uptime check) is allowed and rate limited like any other.
 - **Body size:** at most 16 KB, else `413 {"error":"too_large"}`.
-- **Limits** (per address per hour; the address is never stored, only its keyed hash, as for the booking functions): `config` counts against the booking read limit (`booking_read_limit_per_hour`, 300); `calculate` has its own bucket, `calculator_limit_per_hour`, default 60 (**Decided**). Over the limit: `429 {"error":"rate_limited"}`; the page should say "Please try again in a while."
+- **Limits** (per address per hour; the address is never stored, only its keyed hash, as for the booking functions): `config` counts against the booking read limit (`booking_read_limit_per_hour`, 300); `calculate` has its own bucket, `calculator_limit_per_hour`, default 60 per caller (**Decided**; each address has its own 60, never one shared 60). Over the limit: `429 {"error":"rate_limited"}`; the page should say "Please try again in a while."
 - **Nothing is stored on the visitor's device** by this exchange.
 
 ## `config`
@@ -175,7 +175,7 @@ Every error is JSON `{"error": "<code>"}`, sometimes with `field` (a dotted path
 
 `public.calculations`, one row per `calculate`: the answers (as sent, keys only), the per-room lines, the industry range and Q3's range (both rounded), the range shown, the table version, the time, `from`, and the five campaign tags. No name, contact detail, address, IP or device id. It is written only by the function (anon has no access). A calculation no enquiry holds is deleted after 13 months, with the landing sessions (`private.purge_landing_sessions`, run daily by the retention job); one an enquiry holds lives as long as the enquiry.
 
-The rates live in `public.calculator_rate_versions`: one row per version (the whole table as one checked document, the checked month, the comparison switch). A change makes a new row; a calculation keeps the version it was made with. Staff read both tables; only migrations write rates in slice 1 (the admin screens and their write function are slice 2).
+The rates live in `public.calculator_rate_versions`: one row per version (the whole table as one checked document, the checked month, the comparison switch). A change makes a new row; a calculation keeps the version it was made with. Staff read both tables; admins change the rates through `save_calculator_rates` (see "Settings (admins)").
 
 ## Into booking
 
@@ -199,3 +199,56 @@ enquiries?select=id,calculation_id,calculations(id,created_at,rate_version,job,a
 - `lines` is the `rooms` array of the `calculate` response with the industry figures added per part (`industry_low_eur`, `industry_high_eur`), for Dad's view.
 - `answers` is the request's `job`, `rooms` or `home`, as sent and validated.
 - Slice 2 draws "What they saw on the calculator" from this; until then nothing in the console shows it.
+
+## Settings (admins)
+
+Three RPCs on the booking backend (PostgREST, `rpc/<name>`, called with the signed-in admin's session). Each checks for an active staff member with the admin role and raises `42501` otherwise; anon can run none of them. A save never edits a version: it adds the next one, and every calculation keeps the version it was made with.
+
+### `calculator_rates_admin()`
+
+The current table in full, everything the settings screens edit:
+
+```json
+{
+  "version": 2,
+  "checked_month": "2026-12",
+  "show_industry": false,
+  "rates": {
+    "rounding": {},
+    "room_types": [],
+    "whole_home": {},
+    "several_rooms": {},
+    "one_room_label": "One room"
+  },
+  "created_at": "2026-12-10T09:00:00+00:00",
+  "created_by_name": "Chris Admin",
+  "note": "Kitchen units up after the January price list"
+}
+```
+
+`rates` is the whole document the function sums with (the seed is `supabase/functions/_shared/calculator-rates-v1.json`): per room type `q3_percent`, `sizes[].m2`, and per part `default_on`, `fixed_low_eur`, `fixed_high_eur`, `per_m2_low_eur`, `per_m2_high_eur` (a missing figure is 0); `whole_home.q3_percent` and `whole_home.levels[].per_m2_low_eur` / `per_m2_high_eur`.
+
+### `calculator_rate_history()`
+
+Every version, newest first, without the rates: `[{ "version", "checked_month" ("YYYY-MM"), "show_industry", "created_at", "created_by_name", "note" }]`. No restore: to go back, save the old figures as a new version.
+
+### `save_calculator_rates(p_base_version, p_rates, p_checked_month, p_show_industry, p_note)`
+
+- `p_base_version` (integer): the `version` the screen loaded. If another save happened since, the call fails with `40001` ("Someone saved the rates since you opened them. Reload and make the change again.") and nothing is written.
+- `p_rates` (jsonb): the whole `rates` document from `calculator_rates_admin()`, with the changes made.
+- `p_checked_month` (date): the first day of the month to show as "checked", e.g. `2027-01-01`; from January 2026 up to the current month.
+- `p_show_industry` (boolean): the "Show the industry comparison to customers" switch.
+- `p_note` (text, optional, up to 1,000 characters): why, for the history.
+- Returns `{"version": <the new version>}`.
+
+**What may change:** only the figures and switches: the part figures and `default_on`, each `q3_percent`, each size's `m2`, the level figures, the checked month and the comparison switch. Keys, labels, hints, the order of room types, parts, sizes and levels, the m² bounds and the rounding stay as they are (a different shape fails with `22023` "Only the figures can change here."). New room types, parts or levels come with a release.
+
+**Rules** (each failure is `22023` with a message naming the place, e.g. `Bathroom, Plumbing: the low figure is above the high one.`):
+
+- Every figure is a whole number of euro from 0 to 1,000,000; never negative.
+- Low is never above high: per part for the fixed pair and the per m² pair, and per whole-home level.
+- `q3_percent` is a whole or half percent from -30 to +30 (**Decided**: a bound wide enough for any real adjustment, narrow enough to stop a typo such as -50). `-5` is 5% under the industry figure.
+- Each room type keeps at least one part on by default.
+- Each size's `m2` is above 0, at most one decimal place, and within the room type's `min_m2` to `max_m2`.
+
+The calculator uses the new version from the next `config` or `calculate`.

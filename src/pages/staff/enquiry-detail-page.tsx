@@ -1,3 +1,4 @@
+import { CalculatorSeenBlock } from '@/components/staff/calculator-seen'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Mail, MapPin, Phone } from 'lucide-react'
 import { Link, useLocation, useParams } from 'react-router'
@@ -721,6 +722,7 @@ function EnquiryView({ enquiry, now }: { enquiry: EnquiryDetail; now: number }) 
         )}
         <QuickActions enquiry={enquiry} />
         <NowCard enquiry={enquiry} view={view} />
+        <CalculatorSeenBlock calculation={enquiry.calculations} />
         <ActionBar enquiry={enquiry} view={view} bookings={rows} now={now} />
       </div>
       <div className="flex flex-col gap-3">

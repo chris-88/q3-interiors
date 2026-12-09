@@ -141,6 +141,9 @@ const enquiryDetailSchema = enquirySummarySchema.extend({
   outcome_note: z.string().nullable(),
   // The website project the enquiry started from (a slug), if any; absent before 2026-11-28.
   inspiration: z.string().nullable().default(null),
+  // The price calculation the customer arrived with (calc=<id>), read tolerantly by
+  // src/lib/calculator-seen.ts; null when none, absent before 2026-12-09.
+  calculations: z.unknown().nullable().default(null),
   // One-to-one embed: PostgREST returns an object (or null) because enquiry_id is the key.
   enquiry_attribution: attributionSchema.nullable(),
   enquiry_events: eventsSchema,
@@ -198,6 +201,9 @@ export function useEnquiry(id: string) {
            site_details, site_details_form_version, contact_request_reason,
            prepare_details, prepare_form_version, chase_flagged_at, chase_note, chase_flagged_by_name,
            outcome_note, quote_date, won_date, inspiration,
+           calculations (id, created_at, rate_version, job, answers, lines, industry_low_eur,
+             industry_high_eur, q3_low_eur, q3_high_eur, shown_low_eur, shown_high_eur, source,
+             calculator_rate_versions (checked_month, rates)),
            enquiry_attribution (tracking, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
              click_id_present, landing_path, first_seen_at),
            enquiry_events (id, kind, from_status, to_status, reason, detail, actor_name, created_at)`,

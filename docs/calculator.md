@@ -198,7 +198,7 @@ enquiries?select=id,calculation_id,calculations(id,created_at,rate_version,job,a
 - `calculations` is an object or null (the enquiry holds at most one).
 - `lines` is the `rooms` array of the `calculate` response with the industry figures added per part (`industry_low_eur`, `industry_high_eur`), for Dad's view.
 - `answers` is the request's `job`, `rooms` or `home`, as sent and validated.
-- Slice 2 draws "What they saw on the calculator" from this; until then nothing in the console shows it.
+- The console draws "What they saw on the calculator" from this (slice 2, part A; `src/lib/calculator-seen.ts`): under the now card on the enquiry page and as one line at the top of the actions sheet. It reads the stored `lines` with their own labels and the embedded version's `rates` only for size and level labels, the usual part count and the room type's `call_note`, so a room type, part or level the console does not know still reads, and a missing field leaves out only its piece.
 
 ## Settings (admins)
 

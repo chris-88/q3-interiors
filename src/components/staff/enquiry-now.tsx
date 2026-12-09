@@ -1,6 +1,7 @@
 // The enquiry page's top (review P3, P7): the five-step strip, the read-only "now" card, the one
 // primary action in a bar, and the other actions in a sheet. Everything reads `stageOf()`; the
 // actions reuse the forms and panels the page already had, so every server action is unchanged.
+import { calculatorLine } from '@/components/staff/calculator-seen'
 import { useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { ENQUIRY_STATUSES, type EnquiryDetail } from '@/api/enquiries'
@@ -401,6 +402,8 @@ export function ActionBar({
   // Focus lands on the sheet's title, never on its first (possibly destructive) row.
   const title = useRef<HTMLHeadingElement>(null)
   const first = firstName(enquiry)
+  // What they saw on the price calculator, one line, so it is in view when choosing the next step.
+  const calcLine = calculatorLine(enquiry.calculations)
   const draft = draftOf(enquiry, view)
   // A draft waiting on this device leads, whatever the stage's own primary (which then joins the
   // others in the sheet). An estimate draft lives in the console's own screen, so it carries on
@@ -508,6 +511,7 @@ export function ActionBar({
               <SheetDescription className="sr-only">
                 Each action says what it does. Ones that change or close something ask first.
               </SheetDescription>
+              {calcLine && <p className="bg-soft rounded-md px-3 py-2 text-sm">{calcLine}</p>}
               <ul className="flex flex-col gap-2">
                 {others.map((key) => {
                   const def = ACTIONS[key]

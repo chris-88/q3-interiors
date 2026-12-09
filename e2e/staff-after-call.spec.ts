@@ -160,6 +160,7 @@ async function open(page: Page, path: string) {
   const world = staffWorld()
   seed(world)
   await page.clock.setFixedTime(new Date(NOW))
+  world.now = Date.parse(NOW)
   await installFakeStaff(page, world)
   await page.goto(path)
   await signIn(page, 'staff@example.com', 'another long password')

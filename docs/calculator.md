@@ -1,0 +1,201 @@
+# The price calculator: contract (v1)
+
+The homeowner price calculator on `https://q3interiors.ie` (the website repo draws the page) asks the booking backend (this repo) for everything: the page never holds a rate. This file is the contract between the two. It follows contract v1 in the vault brief `q3-price-calculator-brief` (approved by Chris, 2026-12-09); details the brief left open are decided here and marked **Decided**.
+
+The figure is a guide price, never an estimate or a quote. The customer is shown one range: Q3's figure. Staff see both Q3's figure and the industry figure.
+
+## The endpoint
+
+```text
+POST https://api.chrisquinn.ie/q3-interiors/functions/v1/calculator
+Content-Type: application/json
+apikey: <the booking site's public anon key>
+Authorization: Bearer <the same anon key>
+```
+
+- **Decided:** one function, two actions, chosen by `action` in the body (the same shape as `public-booking`).
+- **Anon key:** the stack's functions router checks for a JWT, and the anon key satisfies it. It is the same public key the booking site already ships; it grants nothing else (anon has no table access). The website reads it from its own build-time config.
+- **CORS:** the gateway answers the preflight for any origin. The function itself refuses a request whose `Origin` header is present and not allowed, with `403 {"error":"origin_not_allowed"}`. **Decided:** allowed origins are `https://q3interiors.ie` and any `http://127.0.0.1:<port>` or `http://localhost:<port>` (the website's `astro preview` on 4321, moved by `E2E_PORT`). A request with no `Origin` header (a server, `curl`, the uptime check) is allowed and rate limited like any other.
+- **Body size:** at most 16 KB, else `413 {"error":"too_large"}`.
+- **Limits** (per address per hour; the address is never stored, only its keyed hash, as for the booking functions): `config` counts against the booking read limit (`booking_read_limit_per_hour`, 300); `calculate` has its own bucket, `calculator_limit_per_hour`, default 60 (**Decided**). Over the limit: `429 {"error":"rate_limited"}`; the page should say "Please try again in a while."
+- **Nothing is stored on the visitor's device** by this exchange.
+
+## `config`
+
+Request: `{"action": "config"}`
+
+Response `200`:
+
+```json
+{
+  "version": 1,
+  "checked_month": "2026-12",
+  "checked_label": "December 2026",
+  "jobs": [
+    { "key": "one_room", "label": "One room" },
+    { "key": "several_rooms", "label": "Several rooms", "max_rooms": 8 },
+    { "key": "whole_home", "label": "Whole home renovation" }
+  ],
+  "room_types": [
+    {
+      "key": "bathroom",
+      "label": "Bathroom",
+      "hint": "Also an en suite or a downstairs toilet",
+      "project_type_label": "Bathroom",
+      "min_m2": 1,
+      "max_m2": 30,
+      "sizes": [
+        { "key": "small", "label": "Small", "m2": 3 },
+        { "key": "typical", "label": "Typical", "m2": 5 },
+        { "key": "large", "label": "Large", "m2": 8 }
+      ],
+      "parts": [{ "key": "strip_out", "label": "Strip out the old room", "default_on": true }],
+      "always_left_out": []
+    }
+  ],
+  "whole_home": {
+    "label": "Whole home renovation",
+    "project_type_label": "Whole home renovation",
+    "min_m2": 20,
+    "max_m2": 600,
+    "levels": [
+      { "key": "light", "label": "Light refresh", "hint": "Paint, floors, small repairs" },
+      { "key": "mid", "label": "Mid", "hint": "New kitchen and bathrooms, floors, decoration" },
+      { "key": "full", "label": "Full", "hint": "Rewire, replumb, insulation, windows as well" }
+    ]
+  },
+  "several_rooms_project_type_label": "Several rooms"
+}
+```
+
+- No rates, no percentages and no switch are ever in `config`.
+- First release room types: `bathroom`, `kitchen`, `other_room` ("Another room": bedroom, living room, utility, hall and stairs; its `project_type_label` is "Something else"). Extension, attic and garage are not in it.
+- `project_type_label` is the exact label to put in the booking link's `project_type`.
+- `always_left_out` lists what the room's figure never covers ("Appliances" for a kitchen; "Fitted wardrobes and other fitted furniture" for another room), to say under the result.
+- **Forward compatibility (the page must hold to this):**
+  - Draw room types, sizes, parts and levels from the lists, in their order. Never hard-code a list of keys.
+  - Ignore any field you do not know, at every level.
+  - A job key, room type, part or level you do not know: leave it out of the page rather than fail.
+  - `version` is an integer that only goes up. `checked_month` is `YYYY-MM`; show `checked_label`.
+
+## `calculate`
+
+Request:
+
+```json
+{
+  "action": "calculate",
+  "version": 1,
+  "job": "one_room",
+  "rooms": [
+    {
+      "type": "bathroom",
+      "size": { "preset": "typical" },
+      "parts": ["strip_out", "plumbing", "suite", "wall_tiles", "floor", "plaster_paint"]
+    }
+  ],
+  "from": "calculator",
+  "utm": {
+    "source": "q3website",
+    "medium": "referral",
+    "campaign": null,
+    "content": "calculator",
+    "term": null
+  }
+}
+```
+
+- `job`: `one_room` (exactly one room), `several_rooms` (one to 8 rooms; the sum, no discount) or `whole_home` (then `home` in place of `rooms`: `{"level": "full", "m2": 100}`).
+- `size`: `{"preset": "<size key>"}` or `{"m2": <number>}` within the room type's `min_m2` to `max_m2`, at most one decimal place.
+- `parts`: the keys switched on, at least one. Parts not listed are off and are said under "left out".
+- `version`: the `version` from `config` (optional). **Decided:** the sum always uses the current table; if `version` is given and is no longer current, the response still succeeds and its own `version` tells the page to refresh `config` before the next ask.
+- `from` (optional): `calculator`, or `blog:<post-slug>` (slug: lower-case letters, digits and single hyphens, at most 60). Anything else is stored as `calculator`.
+- `utm` (optional): the page URL's campaign tags, each a string of at most 200 characters or null. Extra keys are ignored.
+
+Response `200`:
+
+```json
+{
+  "id": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+  "version": 1,
+  "checked_month": "2026-12",
+  "checked_label": "December 2026",
+  "shown": { "low_eur": 9000, "high_eur": 13000 },
+  "rooms": [
+    {
+      "type": "bathroom",
+      "label": "Bathroom",
+      "m2": 5,
+      "size": "typical",
+      "shown": { "low_eur": 9000, "high_eur": 13000 },
+      "parts": [
+        { "key": "strip_out", "label": "Strip out the old room", "low_eur": 650, "high_eur": 850 }
+      ],
+      "left_out": ["Electrics and lighting"]
+    }
+  ],
+  "industry": { "low_eur": 9500, "high_eur": 14000 }
+}
+```
+
+- `id` is a random UUID: the only thing the booking link carries (`calc=<id>`).
+- `shown` is the range to show: Q3's figure (see "The sum").
+- `rooms[].parts` are Q3's figure per part, each rounded to the nearest €50, as a guide to what drives the price. **Decided:** they are not rounded outward, so they need not add up to `shown`; never present them as a sum.
+- `rooms[].left_out`: the labels of the parts switched off, then the room type's `always_left_out`.
+- For `whole_home`, `rooms` holds one entry with `type` `whole_home`, `level`, `m2` and no `parts`.
+- `industry` is present only while the comparison switch is on (it starts off). Treat a missing `industry` as "do not show a comparison".
+- The same forward-compatibility rules apply: ignore fields you do not know.
+
+## Errors
+
+Every error is JSON `{"error": "<code>"}`, sometimes with `field` (a dotted path, e.g. `rooms.0.size`).
+
+| Status | `error`              | When                                                                                                           |
+| ------ | -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`        | Not JSON, or no known `action`                                                                                 |
+| 403    | `origin_not_allowed` | An `Origin` header that is not allowed                                                                         |
+| 405    | `method_not_allowed` | Not `POST`                                                                                                     |
+| 413    | `too_large`          | Body over 16 KB                                                                                                |
+| 422    | `invalid`            | A shape or range problem (`field` says where): wrong job and room count, a size out of range, no parts         |
+| 422    | `unknown_option`     | A room type, size preset, part or level the current table does not have (`field` says which). Refresh `config` |
+| 429    | `rate_limited`       | Over the hourly limit                                                                                          |
+| 500    | `server_error`       | Anything else; nothing is stored                                                                               |
+
+## The sum
+
+- Per room, for low and high separately: the fixed amounts of the parts switched on, plus the per-square-metre amounts of those parts times the size. That is the room's **industry** figure.
+- Whole home: the level's rate per square metre times the floor area.
+- Q3's figure per room: the room's industry figure adjusted by that room type's percentage (whole home has its own). The starting table sets every type to 5% under (`-5`).
+- Several rooms: the sum of the rooms, for industry and for Q3.
+- Rounding, once, on the job's totals (and on each room's `shown`): outward, the low down and the high up, to €500 below €20,000 and to €1,000 from €20,000. Each end is rounded by its own size.
+- All figures are euro, VAT included (13.5%), Dublin.
+- The arithmetic is one module, `supabase/functions/_shared/calculator.ts`, unit tested with the rate card's worked checks.
+
+## What is stored
+
+`public.calculations`, one row per `calculate`: the answers (as sent, keys only), the per-room lines, the industry range and Q3's range (both rounded), the range shown, the table version, the time, `from`, and the five campaign tags. No name, contact detail, address, IP or device id. It is written only by the function (anon has no access). A calculation no enquiry holds is deleted after 13 months, with the landing sessions (`private.purge_landing_sessions`, run daily by the retention job); one an enquiry holds lives as long as the enquiry.
+
+The rates live in `public.calculator_rate_versions`: one row per version (the whole table as one checked document, the checked month, the comparison switch). A change makes a new row; a calculation keeps the version it was made with. Staff read both tables; only migrations write rates in slice 1 (the admin screens and their write function are slice 2).
+
+## Into booking
+
+The website's booking links add `calc=<id>` beside the other parameters (see `docs/website-links.md`), for a call (`appointment=call`, the main button) or a site visit:
+
+```text
+https://book.q3interiors.ie/?appointment=call&project_type=Bathroom&calc=<id>&utm_source=q3website&utm_medium=referral&utm_content=calculator
+```
+
+The booking site keeps the id for the tab and sends it with the enquiry; the database links the enquiry to the calculation only when that id exists. A malformed or unknown id is ignored, never an error. The booking site does not show the figure in slice 1.
+
+## Staff read
+
+Staff (any active staff member, through RLS) read the calculation on an enquiry with one embed:
+
+```text
+enquiries?select=id,calculation_id,calculations(id,created_at,rate_version,job,answers,lines,industry_low_eur,industry_high_eur,q3_low_eur,q3_high_eur,shown_low_eur,shown_high_eur,source,utm_source,utm_medium,utm_campaign,utm_content,utm_term,calculator_rate_versions(checked_month))&id=eq.<enquiry id>
+```
+
+- `calculations` is an object or null (the enquiry holds at most one).
+- `lines` is the `rooms` array of the `calculate` response with the industry figures added per part (`industry_low_eur`, `industry_high_eur`), for Dad's view.
+- `answers` is the request's `job`, `rooms` or `home`, as sent and validated.
+- Slice 2 draws "What they saw on the calculator" from this; until then nothing in the console shows it.

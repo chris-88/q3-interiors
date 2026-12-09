@@ -127,6 +127,14 @@ Every enquiry has exactly one stage, worked out in the browser by `stageOf()` in
   - A call that went ahead carries on to "Choose the next step", in this order: Book the site visit (first, filled), Send a booking link, Write the estimate (last).
 - **Choices that expand:** an open choice carries `aria-expanded`, a heavier edge and a turned chevron, never only a lighter fill.
 
+### What they saw on the calculator
+
+- Only when the enquiry has a calculation: a small block under the now card (so it is read before ringing, on the first screen at 390 x 844 with the bar), headed "What they saw on the calculator".
+- One line per room (at most three, then "and 2 more rooms"): "Bathroom, typical size (about 5 m²), 6 of 7 usual parts; left out: electrics and lighting"; whole home: "Whole home renovation, Full level, about 100 m²".
+- Then "Shown €9,000 to €13,000, VAT included, on 9 Dec (rates checked December 2026)" (bold), "Industry €9,500 to €14,000 · Q3 €9,000 to €13,000", and one line for the call, marked with a bar: the room type's note from the rate table, else "Ask what they have in mind; the guide is typical prices, not our price for their job."
+- The actions sheet opens with "On the calculator: Bathroom, shown €9,000 to €13,000".
+- Unknown room types, parts and levels read from the stored labels; what cannot be read is left out with "Some of this calculation could not be read." Never "estimate" or "quote" for this figure.
+
 ### Estimates are written in Q3 Estimates
 
 - "Write the estimate" opens the estimating tool for the enquiry in the same tab (the same person carrying on), with only the enquiry id in the link. The tool's own screens are graded by its builders.

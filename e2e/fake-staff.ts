@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import { jobPlanRpc } from './fake-job-plan'
+import { calculatorRpc } from './fake-calculator'
 import { estimateRange, isValidPercent } from '../supabase/functions/_shared/estimate.ts'
 import { WORDING } from '../supabase/functions/_shared/messages.ts'
 import type { AuthAdmin } from '../supabase/functions/_shared/gotrue.ts'
@@ -339,6 +340,18 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
         },
       )
       if (plan) return json(route, plan.status, plan.body)
+      const calc = calculatorRpc(
+        world.tables,
+        table.slice(4),
+        (req.postDataJSON() ?? {}) as Record<string, unknown>,
+        {
+          active: !!caller?.active,
+          role: caller?.role ?? null,
+          display_name: caller?.display_name ?? '',
+        },
+        new Date(world.now ?? Date.now()),
+      )
+      if (calc) return json(route, calc.status, calc.body)
       if (table === 'rpc/pilot_report_by_content') {
         if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })
         const campaign = (req.postDataJSON() as { p_campaign: string }).p_campaign

@@ -252,3 +252,5 @@ Every version, newest first, without the rates: `[{ "version", "checked_month" (
 - Each size's `m2` is above 0, at most one decimal place, and within the room type's `min_m2` to `max_m2`.
 
 The calculator uses the new version from the next `config` or `calculate`.
+
+The console's screen is Settings > Price calculator (`src/pages/staff/calculator-settings-page.tsx`); it checks the same rules first, in the same words (`src/lib/calculator-settings.ts`).

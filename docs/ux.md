@@ -135,6 +135,13 @@ Every enquiry has exactly one stage, worked out in the browser by `stageOf()` in
 - The actions sheet opens with "On the calculator: Bathroom, shown €9,000 to €13,000".
 - Unknown room types, parts and levels read from the stored labels; what cannot be read is left out with "Some of this calculation could not be read." Never "estimate" or "quote" for this figure.
 
+### Settings > Price calculator (admins)
+
+- A long form, so one fold per room type and one for whole home, closed at first; each summary says Q3's percentage in words and the typical range shown ("5% under · €9,000 to €13,000"), or "1 problem" in red.
+- In each fold, first a worked example that follows every keystroke: "Typical bathroom, about 5 m², all 7 parts", "Industry: …", "Q3 (5% under): …", "The customer is shown …" (and "and the industry …" while the switch is on). Then Q3's percentage, the sizes, and per part "On to start" with Fixed low and high and Per m² low and high in two columns. Whole home: each level's per m² figures with its 100 m² figure beneath.
+- "What customers see": the checked month ("Customers read “A guide price, checked December 2026.”") and the switch "Show the industry comparison to customers", whose line says what it does with a typical example in figures.
+- Above the form: "Version 1, last changed … by …. Saving makes a new version; prices already worked out keep the version they were made with." The save button names the new version ("Save as version 2") and sits in a sticky bar; problems are listed there and in their folds, in the server's words. History (newest first, with who, the checked month, the switch and the note) is a fold at the end; going back means entering the old figures as a new version.
+
 ### Estimates are written in Q3 Estimates
 
 - "Write the estimate" opens the estimating tool for the enquiry in the same tab (the same person carrying on), with only the enquiry id in the link. The tool's own screens are graded by its builders.

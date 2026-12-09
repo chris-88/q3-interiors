@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { publishedForms } from '../src/forms/published.ts'
+import { seedRateVersions } from './fake-calculator'
 import { installFakeStaff, nowCard, openActions, signIn, staffWorld } from './fake-staff'
 
 /*
@@ -233,4 +234,157 @@ test('nothing without a calculation; one with unknown options and missing fields
     'Ask what they have in mind; the guide is typical prices, not our price for their job.',
   )
   await shot(page, 'calculator-seen-unknown-390')
+})
+
+// ---------------------------------------------------------------------------------------------
+// Settings > Price calculator (admins; part B)
+// ---------------------------------------------------------------------------------------------
+
+async function openSettings(page: Page, who: 'admin' | 'staff' = 'admin') {
+  const world = staffWorld()
+  world.tables.calculator_rate_versions = seedRateVersions()
+  await page.clock.setFixedTime(new Date(NOW))
+  await installFakeStaff(page, world)
+  await page.goto('/#/settings/calculator')
+  if (who === 'admin') await signIn(page, 'admin@example.com', 'correct horse battery staple')
+  else await signIn(page, 'staff@example.com', 'another long password')
+  return world
+}
+
+const fold = (page: Page, name: string) =>
+  page.locator('details').filter({ has: page.locator('summary', { hasText: name }) })
+
+test('admins: every figure an input, a live worked example, rules before saving, and a new version', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const world = await openSettings(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Price calculator' })).toBeVisible()
+  await expect(
+    page.getByText(/^Version 1, last changed .* by Migration\. Saving makes a new version/),
+  ).toBeVisible()
+  // One fold per room type, with Q3's percentage and the typical range in its summary.
+  await expect(fold(page, 'Bathroom').locator('summary')).toContainText(
+    '5% under · €9,000 to €13,000',
+  )
+  await expect(page.locator('details[open]')).toHaveCount(0)
+  await shot(page, 'calculator-settings-390')
+
+  const bath = fold(page, 'Bathroom')
+  await bath.locator('summary').click()
+  const example = bath.getByText('Worked example').locator('..')
+  await expect(example).toContainText('Typical bathroom, about 5 m², all 7 parts')
+  await expect(example).toContainText('Industry: €9,500 to €13,500')
+  await expect(example).toContainText('Q3 (5% under): €9,000 to €13,000')
+  await expect(example).toContainText('The customer is shown €9,000 to €13,000')
+  await expect(bath.getByLabel('Small')).toHaveValue('3')
+  await expect(bath.getByLabel('Fixed, low (€)').nth(1)).toHaveValue('1400')
+
+  // A change shows in the example before it is saved.
+  await bath.getByLabel("Q3's percentage against the industry figure").fill('-10')
+  await expect(example).toContainText('Q3 (10% under): €8,500 to €12,000')
+  // A broken rule is named in the fold and stops the save; nothing is sent.
+  await bath.getByLabel('Fixed, low (€)').nth(1).fill('2500')
+  await expect(bath.getByRole('alert')).toContainText(
+    'Bathroom, Plumbing: the low figure is above the high one.',
+  )
+  await bath.getByLabel('Fixed, high (€)').nth(0).fill('lots')
+  await expect(bath.getByText('Enter a number, for example 1200.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save as version 2' }).click()
+  await expect(page.getByText('Not saved. Correct these first:')).toBeVisible()
+  expect(world.rpcCalls.filter((c) => c.name === 'save_calculator_rates')).toHaveLength(0)
+  await bath.getByLabel('Fixed, low (€)').nth(1).fill('1500')
+  await bath.getByLabel('Fixed, high (€)').nth(0).fill('900')
+  // A part off to start: the example follows.
+  await bath.getByRole('checkbox', { name: /^On to start ?: Electrics and lighting$/ }).uncheck()
+  await expect(example).toContainText('Typical bathroom, about 5 m², 6 of 7 parts')
+  await shot(page, 'calculator-settings-bathroom-390')
+
+  // What customers see: the checked month and the comparison switch, with what it means.
+  const sw = page.getByRole('switch', { name: 'Show the industry comparison to customers' })
+  await expect(sw).not.toBeChecked()
+  await expect(page.getByText(/^Off: customers see Q3’s range only\. When on/)).toBeVisible()
+  await sw.check()
+  await expect(page.getByText(/^On: customers see the industry range beside Q3’s/)).toBeVisible()
+  await expect(example).toContainText(', and the industry')
+  await page.getByLabel('Why the change (optional, kept in the history)').fill('Plumbing up')
+
+  await page.getByRole('button', { name: 'Save as version 2' }).click()
+  await expect(
+    page.getByText('Saved as version 2. The calculator uses it from the next price worked out.'),
+  ).toBeVisible()
+  const call = world.rpcCalls.find((c) => c.name === 'save_calculator_rates')?.body as Record<
+    string,
+    unknown
+  >
+  expect(call).toMatchObject({
+    p_base_version: 1,
+    p_checked_month: '2026-12-01',
+    p_show_industry: true,
+    p_note: 'Plumbing up',
+  })
+  const saved = call.p_rates as {
+    room_types: { q3_percent: number; parts: Record<string, unknown>[] }[]
+  }
+  expect(saved.room_types[0]?.q3_percent).toBe(-10)
+  expect(saved.room_types[0]?.parts[1]).toMatchObject({ key: 'plumbing', fixed_low_eur: 1500 })
+  expect(saved.room_types[0]?.parts[3]).toMatchObject({ key: 'electrics', default_on: false })
+  await expect(page.getByText(/^Version 2, last changed .* by Chris Admin\./)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save as version 3' })).toBeDisabled()
+  await fold(page, 'History').locator('summary').click()
+  await expect(
+    page.getByRole('list', { name: 'Versions, newest first' }).getByRole('listitem'),
+  ).toHaveCount(2)
+  await expect(page.getByRole('list', { name: 'Versions, newest first' })).toContainText(
+    'Plumbing up',
+  )
+})
+
+test('someone saved meanwhile: the newest rates load and what was typed is kept', async ({
+  page,
+}) => {
+  const world = await openSettings(page)
+  const bath = fold(page, 'Bathroom')
+  await bath.locator('summary').click()
+  await bath.getByLabel("Q3's percentage against the industry figure").fill('-7.5')
+  // Another admin saves version 2 behind this screen's back.
+  const versions = world.tables.calculator_rate_versions as Record<string, unknown>[]
+  versions.push({ ...versions[0]!, version: 2, created_by_name: 'Another Admin', note: null })
+  await page.getByRole('button', { name: 'Save as version 2' }).click()
+  await expect(page.getByText('Someone saved the rates since you opened them.')).toBeVisible()
+  await page.getByRole('button', { name: 'Load the newest rates and keep my changes' }).click()
+  await expect(page.getByText(/^Version 2, last changed .* by Another Admin\./)).toBeVisible()
+  await expect(bath.getByLabel("Q3's percentage against the industry figure")).toHaveValue('-7.5')
+  await page.getByRole('button', { name: 'Save as version 3' }).click()
+  await expect(page.getByText('Saved as version 3.')).toBeVisible()
+})
+
+test('the server’s refusal is shown in the fold it names', async ({ page }) => {
+  const world = await openSettings(page)
+  // The server also checks a percentage the screen lets through as a number (here forced).
+  await page.route('**/rest/v1/rpc/save_calculator_rates', (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: '22023',
+        message: 'Kitchen, Floor: the low figure is above the high one.',
+      }),
+    }),
+  )
+  await page.getByLabel('Why the change (optional, kept in the history)').fill('Try')
+  await page.getByRole('button', { name: 'Save as version 2' }).click()
+  await expect(fold(page, 'Kitchen').locator('summary')).toContainText('1 problem')
+  await fold(page, 'Kitchen').locator('summary').click()
+  await expect(fold(page, 'Kitchen').getByRole('alert')).toContainText(
+    'Kitchen, Floor: the low figure is above the high one.',
+  )
+  expect(world.rpcCalls.length).toBeGreaterThan(0)
+})
+
+test('staff see "Admins only" and no link to the price calculator settings', async ({ page }) => {
+  await openSettings(page, 'staff')
+  await expect(page.getByRole('heading', { name: 'Admins only' })).toBeVisible()
+  await page.goto('/#/settings')
+  await expect(page.getByRole('link', { name: /Price calculator/ })).toHaveCount(0)
 })

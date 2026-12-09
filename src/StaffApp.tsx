@@ -17,6 +17,7 @@ import {
   StaffSetPasswordRoute,
   StaffSettingsRoute,
   StaffTaskRoute,
+  StaffCalculatorSettingsRoute,
   StaffProductsRoute,
   StaffTradespeopleRoute,
   StaffWordingRoute,
@@ -123,6 +124,7 @@ export default function StaffApp() {
         <Route path="/settings/campaigns" element={<StaffCampaignsRoute />} />
         <Route path="/settings/wording" element={<StaffWordingRoute />} />
         <Route path="/settings/business" element={<StaffBusinessRoute />} />
+        <Route path="/settings/calculator" element={<StaffCalculatorSettingsRoute />} />
         <Route path="/forgot" element={<StaffForgotRoute />} />
         <Route path="/set-password" element={<StaffSetPasswordRoute />} />
         <Route path="/staff/*" element={<Unprefix />} />

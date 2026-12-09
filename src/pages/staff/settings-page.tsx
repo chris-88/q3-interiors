@@ -525,6 +525,11 @@ const SETUP_LINKS: { to: string; label: string; hint: string }[] = [
   },
   { to: '/settings/wording', label: 'Wording', hint: 'Reword the emails, with a preview' },
   {
+    to: '/settings/calculator',
+    label: 'Price calculator',
+    hint: 'Rates, Q3’s percentage and what customers see',
+  },
+  {
     to: '/settings/campaigns',
     label: 'Campaigns',
     hint: 'Tagged links for ads, creatives and spend',

@@ -8,7 +8,7 @@ import {
   type CalendarEvent,
   type CalendarEventInput,
 } from '../google.ts'
-import type { Interval, Reservation } from '../slots.ts'
+import { dayHasRoom, type Interval, type Reservation } from '../slots.ts'
 import { toLocal } from '../time.ts'
 import type {
   AppointmentType,
@@ -95,6 +95,7 @@ export class FakeDb implements Db {
     min_notice_minutes: 24 * 60,
     horizon_days: 21,
     daily_visit_limit: 3,
+    calls_per_visit: 2,
     slot_step_minutes: 30,
   }
   connection: CalendarConnection | null = {
@@ -225,16 +226,21 @@ export class FakeDb implements Db {
     const live = this.bookings.filter((b) => LIVE.has(b.state))
     // A past appointment with its attendance recorded is done: not the enquiry's live booking.
     const current = live.filter((b) => !b.attendance)
-    if (type.mode === 'on_site') {
-      const day = toLocal(start).date
-      const count = live.filter(
-        (b) =>
-          this.types.find((t) => t.id === b.appointment_type_id)?.mode === 'on_site' &&
-          toLocal(Date.parse(b.starts_at)).date === day,
-      ).length
-      if (count >= this.availabilityRow.daily_visit_limit)
-        return { status: 'slot_unavailable', reason: 'daily_limit' }
-    }
+    // The shared daily capacity, as private.day_has_room.
+    const day = toLocal(start).date
+    const sameDay = live.filter((b) => toLocal(Date.parse(b.starts_at)).date === day)
+    const visits = sameDay.filter(
+      (b) => this.types.find((t) => t.id === b.appointment_type_id)?.mode === 'on_site',
+    ).length
+    const room = dayHasRoom(
+      type.mode,
+      { visits, calls: sameDay.length - visits },
+      {
+        dailyVisitLimit: this.availabilityRow.daily_visit_limit,
+        callsPerVisit: this.availabilityRow.calls_per_visit ?? 2,
+      },
+    )
+    if (!room) return { status: 'slot_unavailable', reason: 'daily_limit' }
     if (live.some((b) => b.blocked.start < blocked.end && blocked.start < b.blocked.end)) {
       return { status: 'slot_unavailable', reason: 'taken' }
     }

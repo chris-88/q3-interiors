@@ -1,4 +1,10 @@
-import { generateSlots, type AvailabilityRules, type Interval, type SlotType } from './slots.ts'
+import {
+  dayHasRoom,
+  generateSlots,
+  type AvailabilityRules,
+  type Interval,
+  type SlotType,
+} from './slots.ts'
 import { fromLocal, toLocal } from './time.ts'
 
 const weekdays9to5 = Object.fromEntries(
@@ -10,6 +16,7 @@ const rules: AvailabilityRules = {
   minNoticeMinutes: 24 * 60,
   horizonDays: 21,
   dailyVisitLimit: 3,
+  callsPerVisit: 2,
   slotStepMinutes: 30,
 }
 
@@ -214,7 +221,7 @@ describe('generateSlots', () => {
     expect(times).toContain('11:30')
   })
 
-  it('stops offering visits on a day that has reached the daily visit limit', () => {
+  it('a day full of visits offers neither visits nor calls (shared capacity)', () => {
     const visitAt = (time: string) => {
       const start = local('2027-03-02', time)
       return {
@@ -230,8 +237,74 @@ describe('generateSlots', () => {
       reservations: [visitAt('09:30'), visitAt('14:00')],
     }
     expect(day(generateSlots({ ...input, type: visit }), '2027-03-02')).toEqual([])
-    expect(day(generateSlots({ ...input, type: phone }), '2027-03-02')).toContain('12:00')
+    // 2 visits at 2 units each fill a 2 x 2 = 4 unit day: no calls either.
+    expect(day(generateSlots({ ...input, type: phone }), '2027-03-02')).toEqual([])
     expect(day(generateSlots({ ...input, type: visit }), '2027-03-03')).not.toEqual([])
+  })
+
+  it("the shared daily capacity: 2 x visits + calls <= 6 (the brief's acceptance table)", () => {
+    const fits = (v: number, c: number) => v * 2 + c <= 6 && v <= 3
+    for (let v = 0; v <= 3; v += 1)
+      for (let c = 0; c <= 7; c += 1) {
+        // One more call fits exactly when (v, c + 1) is allowed; one more visit when (v + 1, c) is.
+        expect(dayHasRoom('phone', { visits: v, calls: c }, rules)).toBe(fits(v, c + 1))
+        expect(dayHasRoom('on_site', { visits: v, calls: c }, rules)).toBe(fits(v + 1, c))
+      }
+    // (2,1) leaves one call but no visit; (1,2) leaves either a visit or two calls.
+    expect(dayHasRoom('phone', { visits: 2, calls: 1 }, rules)).toBe(true)
+    expect(dayHasRoom('on_site', { visits: 2, calls: 1 }, rules)).toBe(false)
+    expect(dayHasRoom('on_site', { visits: 1, calls: 2 }, rules)).toBe(true)
+    expect(dayHasRoom('phone', { visits: 1, calls: 3 }, rules)).toBe(true)
+    expect(dayHasRoom('on_site', { visits: 1, calls: 3 }, rules)).toBe(false)
+  })
+
+  it('six calls close the day to calls and to visits; the next day is open', () => {
+    const callAt = (date: string, time: string) => {
+      const start = local(date, time)
+      return { blocked: { start, end: start + 1_800_000 }, start, mode: 'phone' as const }
+    }
+    const input = {
+      now: at('2027-03-01T08:00:00Z'),
+      rules,
+      busy: [],
+      reservations: ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00'].map((t) =>
+        callAt('2027-03-02', t),
+      ),
+    }
+    expect(day(generateSlots({ ...input, type: phone }), '2027-03-02')).toEqual([])
+    expect(day(generateSlots({ ...input, type: visit }), '2027-03-02')).toEqual([])
+    expect(day(generateSlots({ ...input, type: phone }), '2027-03-03')).not.toEqual([])
+    // Five calls leave one call and no visit.
+    const five = { ...input, reservations: input.reservations.slice(0, 5) }
+    expect(day(generateSlots({ ...five, type: phone }), '2027-03-02')).not.toEqual([])
+    expect(day(generateSlots({ ...five, type: visit }), '2027-03-02')).toEqual([])
+  })
+
+  it('counts by the Dublin day across the spring clock change', () => {
+    // 28 March 2027: 01:00 GMT becomes 02:00 IST. Six calls on the 27th, one just before midnight.
+    const callAtInstant = (start: number) => ({
+      blocked: { start, end: start + 1_800_000 },
+      start,
+      mode: 'phone' as const,
+    })
+    const reservations = ['09:00', '10:00', '11:00', '12:00', '13:00', '23:40'].map((t) =>
+      callAtInstant(local('2027-03-27', t)),
+    )
+    const sat = Object.fromEntries(
+      ['1', '2', '3', '4', '5', '6', '7', '0'].map((d) => [
+        d,
+        [['09:00', '17:00']] as [string, string][],
+      ]),
+    )
+    const input = {
+      now: at('2027-03-20T08:00:00Z'),
+      rules: { ...rules, weeklyHours: sat },
+      busy: [],
+    }
+    expect(day(generateSlots({ ...input, type: phone, reservations }), '2027-03-27')).toEqual([])
+    expect(day(generateSlots({ ...input, type: phone, reservations }), '2027-03-28')).not.toEqual(
+      [],
+    )
   })
 
   it('reports local date and time consistently with the instant', () => {

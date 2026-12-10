@@ -316,7 +316,16 @@ function AvailabilityForm({ initial }: { initial: StaffAvailability }) {
           onChange={(n) => setValue((v) => ({ ...v, daily_visit_limit: n }))}
           min={0}
           max={20}
-          hint="On-site visits only"
+          hint="Site visits a day at most"
+        />
+        <NumberField
+          id="calls-per-visit"
+          label="Calls per unused visit"
+          value={value.calls_per_visit}
+          onChange={(n) => setValue((v) => ({ ...v, calls_per_visit: n }))}
+          min={1}
+          max={6}
+          hint={`A day holds ${value.daily_visit_limit} visits, or ${value.daily_visit_limit * value.calls_per_visit} calls, or a mix`}
         />
       </div>
       {update.isError && (

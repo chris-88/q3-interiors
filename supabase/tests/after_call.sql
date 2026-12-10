@@ -127,6 +127,8 @@ select pg_temp.expect_error('select public.record_call_held_early(''00000000-000
 
 -- The booking link: queued per press, with the date; refused without an email or with a visit booked.
 select public.send_visit_link(pg_temp.id('d'));
+-- Each press is keyed to the millisecond; two presses inside one millisecond would share a key.
+select pg_sleep(0.005);
 select public.send_visit_link(pg_temp.id('d'));
 select pg_temp.expect_error(format('select public.send_visit_link(%L)', pg_temp.id('e')), '22023');
 select pg_temp.expect_error(format('select public.send_visit_link(%L)', pg_temp.id('f')), '22023');

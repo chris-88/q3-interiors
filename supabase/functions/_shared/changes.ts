@@ -220,6 +220,7 @@ export async function availabilityForMove(
     minNoticeMinutes: rules.min_notice_minutes,
     horizonDays: rules.horizon_days,
     dailyVisitLimit: rules.daily_visit_limit,
+    callsPerVisit: rules.calls_per_visit ?? 2,
     slotStepMinutes: rules.slot_step_minutes,
   }
   const window = availabilityWindow(now, ruleSet, st)

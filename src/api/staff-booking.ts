@@ -162,6 +162,8 @@ export const availabilitySchema = z.object({
   min_notice_minutes: z.number().int().min(0).max(20160),
   horizon_days: z.number().int().min(1).max(120),
   daily_visit_limit: z.number().int().min(0).max(20),
+  // Each unused visit is worth this many calls (absent before 2026-12-12).
+  calls_per_visit: z.number().int().min(1).max(6).default(2),
   slot_step_minutes: z.union([
     z.literal(10),
     z.literal(15),
@@ -180,7 +182,7 @@ export function useStaffAvailability(staffUserId: string | undefined) {
       const { data, error } = await supabase
         .from('staff_availability')
         .select(
-          'staff_user_id, working_hours, min_notice_minutes, horizon_days, daily_visit_limit, slot_step_minutes',
+          'staff_user_id, working_hours, min_notice_minutes, horizon_days, daily_visit_limit, calls_per_visit, slot_step_minutes',
         )
         .eq('staff_user_id', staffUserId ?? '')
         .maybeSingle()

@@ -21,6 +21,8 @@ export type StaffAvailability = {
   min_notice_minutes: number
   horizon_days: number
   daily_visit_limit: number
+  /** Each unused visit is worth this many calls (absent before 2026-12-12: 2). */
+  calls_per_visit?: number
   slot_step_minutes: number
 }
 

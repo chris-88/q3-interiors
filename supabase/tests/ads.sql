@@ -62,6 +62,19 @@ select pg_temp.expect_error($$insert into public.ad_variants (version_id, size, 
   values ('00000000-0000-4000-8000-00000000a602', 'square', 1440, 1440, 'a/s.html', 'a/s.png', 6000)$$, '23514');
 select pg_temp.expect_error($$insert into public.ad_variants (version_id, size, width, height, html_path, export_path, export_type, duration_ms, poster_path)
   values ('00000000-0000-4000-8000-00000000a602', 'square', 1440, 1440, 'a/s.html', 'a/s.mp4', 'video', 60000, 'a/s.png')$$, '23514');
+-- A video that plays once may run up to 10 minutes; a still never plays once.
+select pg_temp.expect((select playback = 'loop' from public.ad_variants where size = 'vertical'
+  and version_id = '00000000-0000-4000-8000-00000000a602'), 'videos loop by default');
+set local role service_role;
+insert into public.ad_variants (version_id, size, width, height, html_path, export_path, export_type, duration_ms, poster_path, playback)
+values ('00000000-0000-4000-8000-00000000a602', 'square', 1440, 1440, 'ad/v1/square.html', 'ad/v1/square.mp4', 'video', 185000, 'ad/v1/square.png', 'once');
+reset role;
+select pg_temp.expect_error($$update public.ad_variants set duration_ms = 600100
+  where size = 'square' and version_id = '00000000-0000-4000-8000-00000000a602'$$, '23514');
+select pg_temp.expect_error($$update public.ad_variants set playback = 'once'
+  where size = 'portrait' and version_id = '00000000-0000-4000-8000-00000000a602'$$, '23514');
+select pg_temp.expect_error($$update public.ad_variants set playback = 'sometimes'
+  where size = 'square' and version_id = '00000000-0000-4000-8000-00000000a602'$$, '23514');
 
 -- The bucket is private.
 select pg_temp.expect((select not public from storage.buckets where id = 'ads'), 'ads bucket is private');

@@ -1,7 +1,7 @@
 // What the staff Ads screens show and in what order: the filter chips, grouping by set, walking
 // the filtered list from an ad page, and the preview choices for an ad. Pure, so it is tested
 // without a browser.
-import { exportFilename, PLACEMENTS, type AdSize } from './spec'
+import { exportFilename, formatDuration, PLACEMENTS, type AdSize } from './spec'
 
 export const AD_FILTERS = [
   ['live', 'Live'],
@@ -116,6 +116,8 @@ export type PreviewVariant = {
   export_type: string
   duration_ms: number | null
   poster_path: string | null
+  /** Video only: "loop" (default) or "once" (plays through once and holds its last frame). */
+  playback?: string | null
 }
 
 export type PreviewOption = {
@@ -132,6 +134,8 @@ export type PreviewOption = {
   download: { label: string; path: string; filename: string }
   /** Still only: the 9:16 still as a secondary download. */
   extra: { label: string; path: string; filename: string } | null
+  /** A video that plays once (a sales video): no loop, and a position bar to move through it. */
+  once: boolean
 }
 
 const size = (w: number, h: number) => `${w} × ${h}`
@@ -150,8 +154,13 @@ export function previewOptions(
   const portrait = find('portrait')
   const vertical = find('vertical')
   const isVideo = (v: PreviewVariant | undefined): boolean => v?.export_type === 'video'
+  const once = (v: PreviewVariant) => v.playback === 'once'
   const length = (v: PreviewVariant) =>
-    v.duration_ms ? ` · ${Math.round(v.duration_ms / 100) / 10} s` : ''
+    !v.duration_ms
+      ? ''
+      : once(v)
+        ? ` · ${formatDuration(v.duration_ms)}, plays once`
+        : ` · ${Math.round(v.duration_ms / 100) / 10} s`
   const options: PreviewOption[] = []
   if (isVideo(portrait) || isVideo(vertical)) {
     if (vertical && isVideo(vertical))
@@ -164,6 +173,7 @@ export function previewOptions(
         width: vertical.width,
         height: vertical.height,
         caption: size(vertical.width, vertical.height) + length(vertical),
+        once: once(vertical),
         download: {
           label: 'Download reel video',
           path: vertical.export_path,
@@ -181,6 +191,7 @@ export function previewOptions(
         width: portrait.width,
         height: portrait.height,
         caption: size(portrait.width, portrait.height) + length(portrait),
+        once: once(portrait),
         download: {
           label: 'Download feed video',
           path: portrait.export_path,
@@ -219,6 +230,7 @@ export function previewOptions(
               ),
             }
           : null,
+        once: false,
       })
     }
     return options
@@ -243,6 +255,7 @@ export function previewOptions(
         filename: exportFilename(adName, version, PLACEMENTS[v.size]),
       },
       extra: null,
+      once: false,
     })
   }
   return options

@@ -45,6 +45,17 @@ describe('animated ads', () => {
     expect(formatDuration(6000)).toBe('6 seconds')
     expect(formatDuration(2500)).toBe('2.5 seconds')
     expect(formatDuration(1000)).toBe('1 second')
+    expect(formatDuration(185_000)).toBe('3 minutes 5 seconds')
+    expect(formatDuration(60_000)).toBe('1 minute')
+    expect(formatDuration(121_000)).toBe('2 minutes 1 second')
+  })
+
+  it('a video that plays once may run up to 10 minutes; a loop stays within 15 seconds', () => {
+    expect(durationProblem(185_000, 'once')).toBeNull()
+    expect(durationProblem(600_000, 'once')).toBeNull()
+    expect(durationProblem(600_100, 'once')).toMatch(/between 1000 and 600000/)
+    expect(durationProblem(185_000)).toMatch(/plays once/)
+    expect(durationProblem(185_010, 'once')).toMatch(/whole number of frames/)
   })
 
   it('may use CSS keyframes', () => {

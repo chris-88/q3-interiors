@@ -64,20 +64,36 @@ export const BUTTON_MAX = 30
 export const VIDEO_FPS = 30
 export const MIN_DURATION_MS = 1000
 export const MAX_DURATION_MS = 15000
+/**
+ * A video that plays once and holds its last frame (a sales video, `playback: "once"` in
+ * ad.json): up to 10 minutes, inside every placement's range (Reels 15 minutes, feed and Stories
+ * 60). The same 30 MB file limit applies: type on black compresses to a few MB.
+ */
+export const MAX_ONCE_DURATION_MS = 10 * 60 * 1000
 export const MAX_VIDEO_BYTES = 30 * 1024 * 1024
 
-/** "6 seconds", "2.5 seconds" */
+/** How a video plays: a short loop (the default), or once through, holding the last frame. */
+export type Playback = 'loop' | 'once'
+export const PLAYBACKS: readonly Playback[] = ['loop', 'once']
+
+/** "6 seconds", "2.5 seconds", "3 minutes 5 seconds", "1 minute" */
 export function formatDuration(ms: number): string {
   const s = Math.round(ms / 100) / 10
-  return `${s} ${s === 1 ? 'second' : 'seconds'}`
+  if (s < 60) return `${s} ${s === 1 ? 'second' : 'seconds'}`
+  const whole = Math.round(s)
+  const m = Math.floor(whole / 60)
+  const rest = whole % 60
+  const minutes = `${m} ${m === 1 ? 'minute' : 'minutes'}`
+  return rest ? `${minutes} ${rest} ${rest === 1 ? 'second' : 'seconds'}` : minutes
 }
 
-/** A declared loop length: whole frames at VIDEO_FPS, within the studio's limits. */
-export function durationProblem(ms: unknown): string | null {
+/** A declared length: whole frames at VIDEO_FPS, within the studio's limits for its playback. */
+export function durationProblem(ms: unknown, playback: Playback = 'loop'): string | null {
   if (typeof ms !== 'number' || !Number.isInteger(ms))
     return 'duration_ms: a whole number of milliseconds'
-  if (ms < MIN_DURATION_MS || ms > MAX_DURATION_MS)
-    return `duration_ms: between ${MIN_DURATION_MS} and ${MAX_DURATION_MS}`
+  const max = playback === 'once' ? MAX_ONCE_DURATION_MS : MAX_DURATION_MS
+  if (ms < MIN_DURATION_MS || ms > max)
+    return `duration_ms: between ${MIN_DURATION_MS} and ${max}${playback === 'loop' ? ' for a loop (a longer video plays once: "playback": "once")' : ''}`
   if ((ms * VIDEO_FPS) % 1000 !== 0)
     return `duration_ms: a whole number of frames at ${VIDEO_FPS} per second (a multiple of 100 ms works)`
   return null

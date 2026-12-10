@@ -86,6 +86,10 @@ Only when Chris asks for movement. An animated ad is the same HTML plus CSS anim
 - **Preview locally**: `npm run ad:render -- ads/work/<slug> --guides`. It pauses the animations and seeks them to every frame's time (30 a second), checks the safe area on each frame, and writes `out/<size>.mp4`, `out/<size>.poster.png` (the last frame, the still fallback) and `out/<size>.guides.png` (the poster with the covered areas). It refuses a loop whose frames never change. To look at it: open `out/<size>.mp4` in a video player, or extract frames: `ffmpeg -i out/vertical.mp4 -vf "select=eq(n\,0)" -frames:v 1 first.png` (also a middle and the last frame) and Read them. To watch it live, open `ads/work/<slug>/out/<size>.html` in a browser.
 - **Show Chris** the MP4s (and the first, middle and last frames), then publish as usual. `ad:publish` uploads the HTML, the MP4 and the poster; staff see it play in the console with Replay and Pause, its length, and "Download the video".
 
+## Long videos that play once
+
+A sales video (Sales video 1, "How we run a job", 2026-12-11) is not a loop: add `"playback": "once"` and its `duration_ms` (up to 600,000) to `ad.json`. Each screen is an element with its own one-off CSS animation (delay = when it starts, duration = how long it shows, `both` fill), fading opacity only; nothing repeats for ever (the render refuses it). The render draws only the frames where something changes and links the held ones, so three minutes take a few minutes, and runs the same checks (safe area on every drawn frame, ffprobe, 30 MB). The console plays it once with a position bar and shows its length in minutes. Generate a long script's HTML with a small script in the ad's working directory (see `ads/work/sales-video-1/build.mts` on the machine that built it): breaks chosen with `|`, longer lines on screen longer.
+
 ## Pick up the ad changes
 
 Staff ask for changes on the ad page in the staff console. When Chris says "pick up the ad changes" (or similar):

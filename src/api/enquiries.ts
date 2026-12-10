@@ -203,6 +203,7 @@ export function useEnquiry(id: string) {
            outcome_note, quote_date, won_date, inspiration,
            calculations (id, created_at, rate_version, job, answers, lines, industry_low_eur,
              industry_high_eur, q3_low_eur, q3_high_eur, shown_low_eur, shown_high_eur, source,
+             qualify_answers, qualify_outcome, qualify_reason, qualified_at,
              calculator_rate_versions (checked_month, rates)),
            enquiry_attribution (tracking, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
              click_id_present, landing_path, first_seen_at),

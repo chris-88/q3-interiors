@@ -74,6 +74,7 @@ describe('what they saw on the calculator', () => {
       prompt: 'Ask what fittings they have in mind; the range assumes mid-range fittings.',
       partial: false,
       short: 'Bathroom, shown €9,000 to €13,000',
+      qualify: null,
     })
   })
 
@@ -206,6 +207,80 @@ describe('what they saw on the calculator', () => {
       short: 'Used the calculator',
     })
     expect(calculatorSeen({ lines: 'nope', shown_low_eur: -1 })?.partial).toBe(true)
+  })
+
+  it('the four answers, the outcome, and "booked anyway" after a no', () => {
+    const answers = [
+      ['where', 'Where is the home?', 'dublin', 'Dublin'],
+      ['home', 'Whose home is it?', 'rent', 'I rent it'],
+      ['start', 'When would you like the work to start?', '3m', 'In the next 3 months'],
+      ['budget', 'Is the range you saw about what you planned to spend?', 'yes', 'Yes, about that'],
+    ].map(([question, question_label, answer, answer_label]) => ({
+      question,
+      question_label,
+      answer,
+      answer_label,
+    }))
+    const no = calculatorSeen({
+      ...bathroom,
+      qualify_answers: answers,
+      qualify_outcome: 'no',
+      qualify_reason: 'rent',
+    })
+    expect(no?.qualify).toEqual({
+      answers: [
+        { question: 'Where is the home?', answer: 'Dublin' },
+        { question: 'Whose home is it?', answer: 'I rent it' },
+        { question: 'When would you like the work to start?', answer: 'In the next 3 months' },
+        {
+          question: 'Is the range you saw about what you planned to spend?',
+          answer: 'Yes, about that',
+        },
+      ],
+      outcome: 'Did not qualify: they rent the home',
+      bookedAnyway: true,
+    })
+    expect(no?.short).toBe('Bathroom, shown €9,000 to €13,000 · booked anyway')
+    const yes = calculatorSeen({ ...bathroom, qualify_answers: answers, qualify_outcome: 'yes' })
+    expect(yes?.qualify?.outcome).toBe('Qualified')
+    expect(yes?.qualify?.bookedAnyway).toBe(false)
+    expect(
+      ['area', 'timing', 'budget'].map(
+        (r) =>
+          calculatorSeen({
+            ...bathroom,
+            qualify_answers: answers,
+            qualify_outcome: 'no',
+            qualify_reason: r,
+          })?.qualify?.outcome,
+      ),
+    ).toEqual([
+      'Did not qualify: the home is outside the areas we cover',
+      'Did not qualify: they are not planning to start within six months',
+      'Did not qualify: the range is a lot more than they can spend',
+    ])
+  })
+
+  it('nothing about the questions when they were not answered; unknown values read as stored', () => {
+    expect(calculatorSeen(bathroom)?.qualify).toBeNull()
+    expect(
+      calculatorSeen({ ...bathroom, qualify_answers: null, qualify_outcome: null })?.qualify,
+    ).toBeNull()
+    const newer = calculatorSeen({
+      ...bathroom,
+      qualify_answers: [{ question: 'parking_space', answer: 'street' }, 'junk'],
+      qualify_outcome: 'no',
+      qualify_reason: 'parking',
+    })
+    expect(newer?.qualify).toEqual({
+      answers: [{ question: 'Parking space', answer: 'street' }],
+      outcome: 'Did not qualify: parking',
+      bookedAnyway: true,
+    })
+    expect(
+      calculatorSeen({ ...bathroom, qualify_answers: [], qualify_outcome: 'maybe' })?.qualify
+        ?.outcome,
+    ).toBe('maybe')
   })
 
   it('formats ranges and months', () => {

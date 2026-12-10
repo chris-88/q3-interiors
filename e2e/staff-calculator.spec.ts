@@ -146,6 +146,28 @@ async function open(page: Page, path: string) {
   world.tables.enquiries = [
     enquiry('e-calc01', 'Aoife Sample', calculation),
     enquiry('e-calc02', 'Brian Example', null),
+    enquiry('e-calc04', 'Dara Sample', {
+      ...calculation,
+      qualify_answers: [
+        ['where', 'Where is the home?', 'dublin', 'Dublin'],
+        ['home', 'Whose home is it?', 'rent', 'I rent it'],
+        ['start', 'When would you like the work to start?', '3m', 'In the next 3 months'],
+        [
+          'budget',
+          'Is the range you saw about what you planned to spend?',
+          'yes',
+          'Yes, about that',
+        ],
+      ].map(([question, question_label, answer, answer_label]) => ({
+        question,
+        question_label,
+        answer,
+        answer_label,
+      })),
+      qualify_outcome: 'no',
+      qualify_reason: 'rent',
+      qualified_at: '2026-12-09T11:01:00Z',
+    }),
     enquiry('e-calc03', 'Ciara Test', {
       created_at: '2026-12-08T09:00:00Z',
       job: 'several_rooms',
@@ -421,4 +443,33 @@ test('extension, attic and garage conversion get their own folds, with no code f
   await expect(fold(page, 'Extension')).toContainText('Typical extension, about 25 m²')
   await expect(fold(page, 'Extension')).not.toContainText('parts,')
   await shot(page, 'calculator-settings-more-jobs-390')
+})
+
+test('the four answers after the result, the outcome, and "Booked anyway" after a no', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, '/#/enquiries/e-calc04')
+  const answers = block(page).getByRole('definition')
+  await expect(answers).toHaveText([
+    'Dublin',
+    'I rent it',
+    'In the next 3 months',
+    'Yes, about that',
+  ])
+  await expect(block(page).getByRole('term').first()).toHaveText('Where is the home?')
+  await expect(block(page)).toContainText('Did not qualify: they rent the home')
+  await expect(block(page)).toContainText('Booked anyway')
+  await shot(page, 'calculator-seen-qualify-390')
+  const sheet = await openActions(page)
+  await expect(sheet).toContainText(
+    'On the calculator: Bathroom, shown €9,000 to €13,000 · booked anyway',
+  )
+  await page.keyboard.press('Escape')
+  // An enquiry whose calculation has no answers shows nothing about the questions.
+  await page.goto('/#/enquiries/e-calc01')
+  await expect(block(page)).toBeVisible()
+  await expect(block(page).getByRole('term')).toHaveCount(0)
+  await expect(block(page)).not.toContainText('qualify')
+  await expect(block(page)).not.toContainText('Booked anyway')
 })

@@ -132,7 +132,8 @@ Every enquiry has exactly one stage, worked out in the browser by `stageOf()` in
 - Only when the enquiry has a calculation: a small block under the now card (so it is read before ringing, on the first screen at 390 x 844 with the bar), headed "What they saw on the calculator".
 - One line per room (at most three, then "and 2 more rooms"): "Bathroom, typical size (about 5 m²), 6 of 7 usual parts; left out: electrics and lighting"; whole home: "Whole home renovation, Full level, about 100 m²".
 - Then "Shown €9,000 to €13,000, VAT included, on 9 Dec (rates checked December 2026)" (bold), "Industry €9,500 to €14,000 · Q3 €9,000 to €13,000", and one line for the call, marked with a bar: the room type's note from the rate table, else "Ask what they have in mind; the guide is typical prices, not our price for their job."
-- The actions sheet opens with "On the calculator: Bathroom, shown €9,000 to €13,000".
+- The actions sheet opens with "On the calculator: Bathroom, shown €9,000 to €13,000" (and "· booked anyway" after a no).
+- When they answered the four questions after the result (2026-12-13): each question and their answer as shown to them, then "Qualified" or "Did not qualify: <reason in plain words>" (the home is outside the areas we cover; they rent the home; they are not planning to start within six months; the range is a lot more than they can spend), and a "Booked anyway" mark when the answer was no and they booked. Nothing about the questions when they were not answered; an unknown question, answer or reason shows as stored.
 - Unknown room types, parts and levels read from the stored labels; what cannot be read is left out with "Some of this calculation could not be read." Never "estimate" or "quote" for this figure.
 
 ### Settings > Price calculator (admins)

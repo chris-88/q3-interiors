@@ -88,13 +88,18 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
-/** The published MP4: autoplay, muted, looping; tap to pause. Reduced motion: poster and Play. */
+/**
+ * The published MP4: autoplay, muted, looping; tap to pause. Reduced motion: poster and Play. A
+ * video that plays once (a sales video) does not loop, holds its last frame, and has a position
+ * bar with the time, so the whole of it can be checked.
+ */
 function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
   const [reduce] = useState(prefersReducedMotion)
   const video = useAdFileUrl(option.path)
   const poster = useAdFileUrl(option.poster)
   const ref = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
+  const [time, setTime] = useState({ at: 0, of: 0 })
   useEffect(() => {
     const el = ref.current
     if (!el || !video.url) return
@@ -124,13 +129,17 @@ function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
           src={video.url}
           poster={poster.url ?? undefined}
           muted
-          loop
+          loop={!option.once}
           playsInline
           preload="auto"
           aria-label={title}
           className="size-full object-contain"
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
+          onTimeUpdate={(e) =>
+            setTime({ at: e.currentTarget.currentTime, of: e.currentTarget.duration || 0 })
+          }
+          onLoadedMetadata={(e) => setTime({ at: 0, of: e.currentTarget.duration || 0 })}
         />
       ) : (
         <Skeleton className="size-full rounded-none" />
@@ -149,9 +158,34 @@ function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
           )}
         </button>
       )}
+      {option.once && video.url && (
+        <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-black/60 px-3 py-1 text-sm text-white">
+          <label className="flex min-h-12 flex-1 items-center">
+            <span className="sr-only">Position in the video</span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, Math.floor(time.of))}
+              step={1}
+              value={Math.floor(time.at)}
+              className="w-full accent-white"
+              onChange={(e) => {
+                const el = ref.current
+                if (el) el.currentTime = Number(e.target.value)
+              }}
+            />
+          </label>
+          <span className="shrink-0 tabular-nums">
+            {clock(time.at)} / {clock(time.of)}
+          </span>
+        </div>
+      )}
     </div>
   )
 }
+
+/** "3:05" */
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 function AdImage({ option, title }: { option: PreviewOption; title: string }) {
   const image = useAdFileUrl(option.path)

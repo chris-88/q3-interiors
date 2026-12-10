@@ -29,6 +29,8 @@ const variantSchema = z.object({
   export_type: openEnum(['image', 'video']).default('image'),
   duration_ms: z.number().nullable().default(null),
   poster_path: z.string().nullable().default(null),
+  /** Video: a short loop, or once through holding the last frame (absent before 2026-12-11). */
+  playback: openEnum(['loop', 'once']).default('loop'),
 })
 
 const versionSchema = z.object({
@@ -202,7 +204,7 @@ export function useAd(id: string) {
       const { data, error } = await supabase
         .from('ads')
         .select(
-          'id, name, status, created_at, created_by_name, set_name, set_position, campaign_creatives(id, label, slug, running, campaigns(name, slug, utm_source, utm_medium, landing_route)), ad_versions(id, version, caption, headline, button_label, notes, link_url, created_at, approved_at, approved_by_name, ad_variants(id, size, width, height, html_path, export_path, export_bytes, export_type, duration_ms, poster_path)), ad_requests(id, version_id, size, body, state, done_in_version, created_by, created_by_name, created_at), ad_events(kind, version, detail, actor_name, created_at)',
+          'id, name, status, created_at, created_by_name, set_name, set_position, campaign_creatives(id, label, slug, running, campaigns(name, slug, utm_source, utm_medium, landing_route)), ad_versions(id, version, caption, headline, button_label, notes, link_url, created_at, approved_at, approved_by_name, ad_variants(id, size, width, height, html_path, export_path, export_bytes, export_type, duration_ms, poster_path, playback)), ad_requests(id, version_id, size, body, state, done_in_version, created_by, created_by_name, created_at), ad_events(kind, version, detail, actor_name, created_at)',
         )
         .eq('id', id)
         .maybeSingle()

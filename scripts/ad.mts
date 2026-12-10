@@ -30,6 +30,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_VIDEO_BYTES,
   PLACEMENTS,
+  PLAYBACKS,
   VIDEO_FPS,
   durationProblem,
   formatDuration,
@@ -37,6 +38,7 @@ import {
   safeArea,
   type AdSize,
   type Placement,
+  type Playback,
 } from '../src/lib/ads/spec.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -77,8 +79,13 @@ type AdJson = {
   campaign?: string
   creative?: string
   sizes?: AdSize[]
-  /** Animated ads only: the loop length. A still ad has none. */
+  /** Animated ads only: the length. A still ad has none. */
   duration_ms?: number
+  /**
+   * Animated ads only: "loop" (the default, 1 to 15 seconds, repeating) or "once" (a longer video,
+   * up to 10 minutes, that plays through once and holds its last frame, e.g. a sales video).
+   */
+  playback?: Playback
   created_by?: string
   /** Set by the first publish: later publishes from the same directory add versions. */
   ad_id?: string
@@ -117,8 +124,12 @@ function readAd(dir: string): AdJson & { sizes: AdSize[] } {
     problems.push(`headline: at most ${HEADLINE_MAX} characters`)
   if (ad.button_label && ad.button_label.length > BUTTON_MAX)
     problems.push(`button_label: at most ${BUTTON_MAX} characters`)
+  if (ad.playback !== undefined && !PLAYBACKS.includes(ad.playback))
+    problems.push(`playback: one of ${PLAYBACKS.join(', ')}`)
+  if (ad.playback === 'once' && ad.duration_ms === undefined)
+    problems.push('playback "once" is for a video: give its duration_ms')
   if (ad.duration_ms !== undefined) {
-    const problem = durationProblem(ad.duration_ms)
+    const problem = durationProblem(ad.duration_ms, ad.playback ?? 'loop')
     if (problem) problems.push(problem)
   }
   if (Boolean(ad.campaign) !== Boolean(ad.creative))
@@ -201,6 +212,8 @@ type Rendered = {
   /** Animated only: the last frame as PNG. */
   posterFile: string | null
   durationMs: number | null
+  /** Video only: plays as a loop or once through. */
+  playback?: Playback
 }
 
 type Motion = { name: string; delay: number; duration: number; iterations: number; end: number }
@@ -221,6 +234,31 @@ const readMotion = (page: Page) =>
         end: Number(t?.endTime ?? 0),
       }
     }),
+  )
+
+/**
+ * What the picture depends on at the current time: for every animation, the computed value of
+ * each property it animates on its element. Two frames with the same values are the same picture
+ * (movement is CSS animation only), so a long video's held stretches are drawn once and the rest
+ * are hard links to that frame.
+ */
+const frameState = (page: Page) =>
+  page.evaluate(() =>
+    document
+      .getAnimations()
+      .map((a) => {
+        const effect = a.effect as KeyframeEffect | null
+        const target = effect?.target
+        if (!effect || !target) return `?${Math.random()}`
+        const skip = new Set(['offset', 'computedOffset', 'easing', 'composite'])
+        const props = new Set(effect.getKeyframes().flatMap((k) => Object.keys(k)))
+        const style = getComputedStyle(target, effect.pseudoElement ?? undefined)
+        return [...props]
+          .filter((p) => !skip.has(p))
+          .map((p) => style.getPropertyValue(p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)))
+          .join(';')
+      })
+      .join('|'),
   )
 
 /** Children of .safe that reach outside it, and whether .safe sits where Meta's figures put it. */
@@ -464,13 +502,18 @@ async function render(
         }
       } else {
         const loop = ad.duration_ms as number
+        const once = ad.playback === 'once'
         if (!motion.length)
           fail(
             `${size}: ad.json declares duration_ms ${loop} but nothing in the ad animates (a still ad has no duration_ms)`,
           )
         for (const m of motion) {
           if (m.duration <= 0) continue
-          if (m.iterations === Infinity) {
+          if (m.iterations === Infinity && once)
+            fail(
+              `${size}: animation "${m.name}" repeats for ever, but this video plays once (playback "once"); give it an end`,
+            )
+          else if (m.iterations === Infinity) {
             const ratio = loop / m.duration
             if (Math.abs(m.delay) > 0.5 || Math.abs(ratio - Math.round(ratio)) > 0.001)
               fail(
@@ -485,16 +528,26 @@ async function render(
         const count = (loop * VIDEO_FPS) / 1000
         let first: Buffer | null = null
         let moves = false
+        let previous = { state: '', file: '' }
+        let drawn = 0
         for (let i = 0; i < count; i++) {
           await seek(page, (i * 1000) / VIDEO_FPS)
+          const file = path.join(framesDir, `${String(i).padStart(5, '0')}.png`)
+          const state = await frameState(page)
+          // Every animated value as in the frame before: the same picture.
+          if (previous.file && state === previous.state) {
+            fs.linkSync(previous.file, file)
+            continue
+          }
           await checkSafe(page, ` at ${Math.round((i * 1000) / VIDEO_FPS)} ms`)
-          const frame = await page.screenshot({
-            path: path.join(framesDir, `${String(i).padStart(5, '0')}.png`),
-            clip,
-          })
+          const frame = await page.screenshot({ path: file, clip })
+          drawn += 1
+          previous = { state, file }
           if (!first) first = frame
           else if (!moves && !frame.equals(first)) moves = true
         }
+        if (once)
+          console.log(`ad: ${size}: ${count} frames, ${drawn} drawn (the rest hold a frame)`)
         if (!moves)
           fail(`${size}: ad.json declares duration_ms ${loop} but no frame differs from the first`)
         // The poster is the video's last frame: the settled message, and the still fallback.
@@ -520,6 +573,7 @@ async function render(
           bytes,
           posterFile,
           durationMs: loop,
+          playback: once ? 'once' : 'loop',
         }
       }
       await page.close()
@@ -533,7 +587,7 @@ async function render(
       console.log(
         `ad: ${size} ${p.width}x${p.height} -> ${path.relative(ROOT, rendered.exportFile)} (${Math.round(rendered.bytes / 1024)} KB${
           animated
-            ? `, ${formatDuration(ad.duration_ms as number)} at ${VIDEO_FPS} fps, poster ${path.basename(rendered.posterFile ?? '')}`
+            ? `, ${formatDuration(ad.duration_ms as number)} at ${VIDEO_FPS} fps${ad.playback === 'once' ? ', plays once' : ''}, poster ${path.basename(rendered.posterFile ?? '')}`
             : ''
         })`,
       )
@@ -706,6 +760,8 @@ async function publish(dir: string, doneIds: string[]) {
         export_type: f.exportType,
         duration_ms: f.durationMs,
         poster_path: posterPath,
+        // Only sent for a video that plays once, so a stack before that column still takes loops.
+        ...(f.playback === 'once' ? { playback: 'once' } : {}),
       })
     }
     // Marks the named requests done in this version and puts the ad back to waiting for review.
@@ -732,7 +788,9 @@ async function publish(dir: string, doneIds: string[]) {
   fs.writeFileSync(jsonFile, JSON.stringify(saved, null, 2) + '\n')
   console.log(
     `ad: published "${ad.name}" version ${version} (id ${adId}, ${files.length} sizes${
-      ad.duration_ms ? `, animated ${formatDuration(ad.duration_ms)}` : ''
+      ad.duration_ms
+        ? `, ${ad.playback === 'once' ? 'video, plays once,' : 'animated'} ${formatDuration(ad.duration_ms)}`
+        : ''
     }${doneIds.length ? `, ${doneIds.length} request(s) marked done` : ''})`,
   )
   console.log(`ad: staff see it at https://staff.q3interiors.ie/#/ads/${adId}`)
@@ -786,7 +844,7 @@ async function pull(adId: string, dir: string) {
   const s = await stack()
   const [row] = await s.rest(
     'GET',
-    `ads?id=eq.${adId}&select=id,name,set_name,set_position,ad_versions(version,caption,headline,button_label,notes,link_url,ad_variants(size,html_path,duration_ms))`,
+    `ads?id=eq.${adId}&select=id,name,set_name,set_position,ad_versions(version,caption,headline,button_label,notes,link_url,ad_variants(size,html_path,duration_ms,playback))`,
   )
   if (!row) fail(`no ad with id ${adId}`)
   const versions = (row.ad_versions ?? []) as {
@@ -796,7 +854,12 @@ async function pull(adId: string, dir: string) {
     button_label: string | null
     notes: string | null
     link_url: string | null
-    ad_variants: { size: AdSize; html_path: string; duration_ms: number | null }[]
+    ad_variants: {
+      size: AdSize
+      html_path: string
+      duration_ms: number | null
+      playback: Playback | null
+    }[]
   }[]
   const current = versions.sort((a, b) => b.version - a.version)[0]
   if (!current) fail('the ad has no versions')
@@ -817,6 +880,7 @@ async function pull(adId: string, dir: string) {
     button_label: current.button_label ?? undefined,
     notes: current.notes ?? undefined,
     duration_ms: current.ad_variants[0]?.duration_ms ?? undefined,
+    playback: current.ad_variants[0]?.playback === 'once' ? 'once' : undefined,
     sizes: current.ad_variants.map((v) => v.size),
   }
   fs.writeFileSync(path.join(dir, 'ad.json'), JSON.stringify(json, null, 2) + '\n')

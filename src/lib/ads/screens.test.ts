@@ -119,6 +119,22 @@ describe('preview choices', () => {
     })
   })
 
+  it('a video that plays once says so with its length in minutes, and does not loop', () => {
+    const long = (size: 'portrait' | 'vertical'): PreviewVariant => ({
+      ...video(size),
+      duration_ms: 185_000,
+      playback: 'once',
+    })
+    const options = previewOptions([long('portrait'), long('vertical')], 'How we run a job', 1)
+    expect(options.map((o) => [o.key, o.caption, o.once])).toEqual([
+      ['reel', '1440 × 2560 · 3 minutes 5 seconds, plays once', true],
+      ['feed', '1440 × 1800 · 3 minutes 5 seconds, plays once', true],
+      ['still', '1440 × 1800', false],
+    ])
+    // A loop is unchanged.
+    expect(previewOptions([video('vertical')], 'x', 1)[0]?.once).toBe(false)
+  })
+
   it('falls back to Feed and Stories images in the frame for ads without video', () => {
     const image = (size: 'portrait' | 'vertical'): PreviewVariant => ({
       ...video(size),

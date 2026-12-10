@@ -30,6 +30,6 @@ What the studio makes of it (`ad:render` checks every file with ffprobe before i
 - **MP4, H.264** (High profile), `yuv420p`, **30 frames per second, fixed**, progressive, square pixels (1:1), no B-frames and no edit list, `faststart` so it streams. Meta names no frame rate; 30 is the common fixed rate and keeps type motion smooth.
 - **Silent, with no audio track.** Every page calls sound optional, so none is added. If Meta ever requires a track, add a silent stereo AAC one at 128 kbps.
 - **Sizes:** the same two as the stills, feed 4:5 at 1440 x 1800 and Stories/Reels 9:16 at 1440 x 2560. Note: the feed video page now recommends 9:16 (1080 x 1920) for the feed as well; the 4:5 file is kept because it is the feed's tallest image shape and stays inside Meta's accepted range. The 9:16 file can be used in the feed if Meta's tools ask for it.
-- **Length:** a loop of 1 to 15 seconds, a whole number of frames (inside every placement's range: feed and Stories need at least 1 second).
-- **File size:** refused over 30 MB, the private bucket's limit (Meta allows 4 GB; a short type-only loop is well under 1 MB).
+- **Length:** a loop of 1 to 15 seconds, a whole number of frames (inside every placement's range: feed and Stories need at least 1 second). A video that plays once (`"playback": "once"` in `ad.json`, e.g. a sales video) may run up to 10 minutes: inside Reels' 15 minutes and the feed's and Stories' 60. It does not loop; its last frame holds.
+- **File size:** refused over 30 MB, the private bucket's limit (Meta allows 4 GB; a short type-only loop is well under 1 MB, and a three-minute type-only video a few MB).
 - **Poster:** a PNG of the last frame (the settled message), used as the still fallback.

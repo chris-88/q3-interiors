@@ -10,6 +10,8 @@ export type AvailabilityRules = {
   minNoticeMinutes: number
   horizonDays: number
   dailyVisitLimit: number
+  /** Each unused visit is worth this many calls: a visit uses this many units, a call 1. */
+  callsPerVisit: number
   slotStepMinutes: number
 }
 
@@ -20,7 +22,7 @@ export type SlotType = {
   bufferAfterMinutes: number
 }
 
-/** A live booking: its buffered range, its start, and whether it is an on-site visit. */
+/** A live booking: its buffered range, its start, and whether it is a call or a site visit. */
 export type Reservation = { blocked: Interval; start: number; mode: 'phone' | 'on_site' }
 
 export type Slot = {
@@ -49,10 +51,28 @@ const clock = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 
 /**
+ * The shared daily capacity: a day holds `dailyVisitLimit * callsPerVisit` units (3 x 2 = 6); a
+ * visit uses `callsPerVisit`, a call 1. True when one more of this mode fits a day that already
+ * has these live bookings. The database applies the same rule (private.day_has_room).
+ */
+export function dayHasRoom(
+  mode: 'phone' | 'on_site',
+  booked: { visits: number; calls: number },
+  rules: Pick<AvailabilityRules, 'dailyVisitLimit' | 'callsPerVisit'>,
+): boolean {
+  const per = rules.callsPerVisit
+  const used = booked.visits * per + booked.calls
+  const cap = rules.dailyVisitLimit * per
+  return mode === 'on_site'
+    ? booked.visits < rules.dailyVisitLimit && used + per <= cap
+    : used + 1 <= cap
+}
+
+/**
  * Candidate appointment starts: inside working hours (the appointment itself; buffers may fall
  * outside them), at least the minimum notice from now, within the horizon (counted in local
  * days, today included), with the buffered range clear of every busy period and live booking,
- * and on-site visits only on days under the daily visit limit.
+ * and only on days with room for one more of this type under the shared daily capacity.
  */
 export function generateSlots({
   now,
@@ -74,12 +94,9 @@ export function generateSlots({
     const windows = rules.weeklyHours[String(weekday)] ?? []
     if (windows.length === 0) continue
 
-    if (type.mode === 'on_site') {
-      const visits = reservations.filter(
-        (r) => r.mode === 'on_site' && toLocal(r.start, tz).date === date,
-      ).length
-      if (visits >= rules.dailyVisitLimit) continue
-    }
+    const sameDay = reservations.filter((r) => toLocal(r.start, tz).date === date)
+    const visits = sameDay.filter((r) => r.mode === 'on_site').length
+    if (!dayHasRoom(type.mode, { visits, calls: sameDay.length - visits }, rules)) continue
 
     for (const [from, to] of windows) {
       const open = parseClock(from)

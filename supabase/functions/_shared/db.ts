@@ -78,7 +78,7 @@ export function createDb(): Db {
     async getAvailability(staffId) {
       const [row] =
         await q`select staff_user_id, working_hours, min_notice_minutes, horizon_days, daily_visit_limit,
-        slot_step_minutes from public.staff_availability where staff_user_id = ${staffId}`
+        calls_per_visit, slot_step_minutes from public.staff_availability where staff_user_id = ${staffId}`
       return (row as unknown as StaffAvailability) ?? null
     },
     async getConnection(staffId) {

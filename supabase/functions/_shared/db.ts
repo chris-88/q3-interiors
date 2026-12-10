@@ -482,6 +482,13 @@ export function calculatorDb(addrHash: string): CalculatorDb {
           ${c.q3.high}, ${c.shown.low}, ${c.shown.high}, ${c.source}, ${c.utm.source},
           ${c.utm.medium}, ${c.utm.campaign}, ${c.utm.content}, ${c.utm.term})`
     },
+    async saveQualify(id, result) {
+      const rows = await q`update public.calculations
+        set qualify_answers = ${q.json(result.answers as never)}, qualify_outcome = ${result.outcome},
+            qualify_reason = ${result.reason}, qualified_at = now()
+        where id = ${id} returning id`
+      return rows.length > 0
+    },
     async limit(bucket) {
       const write = bucket === 'write'
       const [row] = await q`select calculator_limit_per_hour as w, booking_read_limit_per_hour as r

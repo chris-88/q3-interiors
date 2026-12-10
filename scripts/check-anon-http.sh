@@ -36,9 +36,12 @@ expect_code() {
 
 for table in enquiries form_versions staff enquiry_revisions enquiry_attribution enquiry_events \
   bookings appointment_types staff_availability calendar_connections integration_jobs communications \
-  booking_settings ads ad_versions ad_variants ad_requests ad_events enquiry_photos landing_sessions estimates estimate_work_items quotes; do
+  booking_settings ads ad_versions ad_variants ad_requests ad_events enquiry_photos landing_sessions estimates estimate_work_items quotes \
+  calculations calculator_rate_versions doc_comments; do
   expect_code "anon cannot select $table" 42501 "$(curl -s "$rest/$table?select=*" "${headers[@]}")"
 done
+expect_code "anon cannot add a doc comment" 42501 \
+  "$(curl -s -X POST "$rest/doc_comments" "${headers[@]}" -d '{"project":"q3","doc":"design","target":"x","body":"x"}')"
 expect_code "anon cannot update enquiries" 42501 \
   "$(curl -s -X PATCH "$rest/enquiries?id=not.is.null" "${headers[@]}" -d '{"status":"contacted"}')"
 expect_code "anon cannot insert enquiries" 42501 \

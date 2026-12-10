@@ -26,6 +26,28 @@ export function CalculatorSeenBlock({ calculation }: { calculation: unknown }) {
       )}
       {seen.shown && <p className="font-medium">{seen.shown}</p>}
       {seen.compare && <p className="text-muted-foreground">{seen.compare}</p>}
+      {seen.qualify && (
+        <div className="mt-1 flex flex-col gap-1 border-t pt-2">
+          {seen.qualify.answers.length > 0 && (
+            <dl className="flex flex-col gap-1" aria-label="Their answers after the result">
+              {seen.qualify.answers.map((a) => (
+                <div key={a.question}>
+                  <dt className="text-muted-foreground">{a.question}</dt>
+                  <dd className="break-words">{a.answer}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {seen.qualify.outcome && <p className="font-medium">{seen.qualify.outcome}</p>}
+          {seen.qualify.bookedAnyway && (
+            <p>
+              <span className="border-ink rounded-sm border px-1.5 py-0.5 text-xs font-medium">
+                Booked anyway
+              </span>
+            </p>
+          )}
+        </div>
+      )}
       {seen.partial && (
         <p className="text-muted-foreground">Some of this calculation could not be read.</p>
       )}

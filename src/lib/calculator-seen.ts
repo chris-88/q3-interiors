@@ -47,7 +47,60 @@ const calcRow = z.object({
   calculator_rate_versions: opt(
     z.object({ checked_month: opt(z.string()), rates: opt(z.unknown()) }).nullable(),
   ),
+  // The four questions (from 2026-12-13): null until answered, and on older calculations.
+  qualify_answers: opt(z.array(z.unknown()).nullable()),
+  qualify_outcome: opt(z.string().nullable()),
+  qualify_reason: opt(z.string().nullable()),
 })
+
+const qualifyAnswer = z.object({
+  question: opt(z.string()),
+  question_label: opt(text),
+  answer: opt(z.string()),
+  answer_label: opt(text),
+})
+
+/** Why a "no", in plain words; a reason this build does not know shows as stored. */
+const REASONS: Record<string, string> = {
+  area: 'the home is outside the areas we cover',
+  rent: 'they rent the home',
+  timing: 'they are not planning to start within six months',
+  budget: 'the range is a lot more than they can spend',
+}
+
+export type Qualify = {
+  /** Each question and their answer, as shown to them. */
+  answers: { question: string; answer: string }[]
+  /** "Qualified", "Did not qualify: they rent the home", or a newer outcome as stored. */
+  outcome: string | null
+  /** They answered no and booked a call anyway. */
+  bookedAnyway: boolean
+}
+
+/** The four answers and the outcome, or null when the calculation has no answers. */
+export function qualifyOf(c: {
+  qualify_answers?: unknown[] | null
+  qualify_outcome?: string | null
+  qualify_reason?: string | null
+}): Qualify | null {
+  const answers = each(qualifyAnswer, c.qualify_answers ?? undefined).flatMap((a) => {
+    const question = a.question_label ?? (a.question ? fromKey(a.question) : null)
+    const answer = a.answer_label ?? a.answer ?? null
+    return question && answer ? [{ question, answer }] : []
+  })
+  const raw = c.qualify_outcome ?? null
+  if (answers.length === 0 && !raw) return null
+  const reason = c.qualify_reason ? (REASONS[c.qualify_reason] ?? c.qualify_reason) : null
+  const outcome =
+    raw === 'yes'
+      ? 'Qualified'
+      : raw === 'no'
+        ? reason
+          ? `Did not qualify: ${reason}`
+          : 'Did not qualify'
+        : raw
+  return { answers, outcome, bookedAnyway: raw === 'no' }
+}
 
 /** Items of a list parsed one by one; one this build cannot read is left out. */
 function each<T>(schema: z.ZodType<T>, list: unknown[] | undefined): T[] {
@@ -105,6 +158,8 @@ export type CalculatorSeen = {
   partial: boolean
   /** The range shown, short, for the actions sheet: "Bathroom, shown €9,000 to €13,000". */
   short: string
+  /** The four questions after the result, when they answered them. */
+  qualify: Qualify | null
 }
 
 export const GENERIC_PROMPT =
@@ -122,6 +177,7 @@ export function calculatorSeen(raw: unknown): CalculatorSeen | null {
       prompt: GENERIC_PROMPT,
       partial: true,
       short: 'Used the calculator',
+      qualify: null,
     }
   const c = parsed.data
   const version = c.calculator_rate_versions ?? undefined
@@ -202,14 +258,16 @@ export function calculatorSeen(raw: unknown): CalculatorSeen | null {
   })
   const first = lines[0]
   const what = lines.length > 1 ? `${lines.length} rooms` : (first?.label ?? null)
+  const qualify = qualifyOf(c)
   return {
+    qualify,
     chose,
     shown,
     compare,
     prompt: notes[0] ?? GENERIC_PROMPT,
     partial,
     short:
-      [what, shownRange ? `shown ${shownRange}` : null].filter(Boolean).join(', ') ||
-      'Used the calculator',
+      ([what, shownRange ? `shown ${shownRange}` : null].filter(Boolean).join(', ') ||
+        'Used the calculator') + (qualify?.bookedAnyway ? ' · booked anyway' : ''),
   }
 }

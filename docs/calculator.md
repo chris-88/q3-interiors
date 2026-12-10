@@ -155,20 +155,74 @@ Response `200`:
 - `industry` is present only while the comparison switch is on (it starts off). Treat a missing `industry` as "do not show a comparison".
 - The same forward-compatibility rules apply: ignore fields you do not know.
 
+## `qualify`
+
+After the result the website asks four questions (vault brief `q3-qualifying-funnel-brief`, "The four questions"); the backend decides whether a call is worth booking and stores the answers on the calculation. The questions come from `config` (below), so the page draws them from the backend and the rule can change without a website release.
+
+Request:
+
+```json
+{
+  "action": "qualify",
+  "id": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+  "answers": { "where": "dublin", "home": "own", "start": "3m", "budget": "stretch" }
+}
+```
+
+Response `200`:
+
+```json
+{ "outcome": "yes", "reason": null }
+```
+
+or `{ "outcome": "no", "reason": "area" | "rent" | "timing" | "budget" }`.
+
+- **The rule** (`supabase/functions/_shared/qualify.ts`, unit tested): the first failing question in the order `where`, `home`, `start`, `budget` gives the reason. `where` = `elsewhere` fails with `area`; `home` = `rent` with `rent`; `start` = `later` or `looking` with `timing`; `budget` = `no` with `budget`. Every other answer passes ("I haven't set a budget yet" passes: the call is where a budget gets set).
+- Answering again overwrites the stored answers, outcome and time.
+- All four answers are required and must be known answer ids: otherwise `422 {"error": "invalid", "field": "answers.<question>"}`. An id that is not a calculation (or was deleted): `404 {"error": "unknown_calculation"}`. Never a 500 for a bad request.
+- The same limit (`calculate`'s bucket, per caller) and the same origins as `calculate`.
+- The website carries `calc=<id>` to the yes page (`/price-calculator/next-step/`) and to the no page (`/price-calculator/not-yet/`); the booking links on both carry it as before, so a booking from the no page is "booked anyway" (see "Staff read").
+
+### The questions in `config`
+
+`config` gains `questions`, in order:
+
+```json
+"questions": [
+  {
+    "id": "where",
+    "label": "Where is the home?",
+    "answers": [
+      { "id": "dublin", "label": "Dublin" },
+      { "id": "meath", "label": "Meath" },
+      { "id": "kildare", "label": "Kildare" },
+      { "id": "wicklow", "label": "Wicklow" },
+      { "id": "elsewhere", "label": "Somewhere else" }
+    ]
+  },
+  { "id": "home", "label": "Whose home is it?", "answers": [{ "id": "own", "label": "I own it" }, { "id": "buying", "label": "I'm buying it" }, { "id": "family", "label": "It's a family member's" }, { "id": "rent", "label": "I rent it" }] },
+  { "id": "start", "label": "When would you like the work to start?", "answers": [{ "id": "asap", "label": "As soon as possible" }, { "id": "3m", "label": "In the next 3 months" }, { "id": "6m", "label": "In 3 to 6 months" }, { "id": "later", "label": "More than 6 months away" }, { "id": "looking", "label": "I'm only looking at prices for now" }] },
+  { "id": "budget", "label": "Is the range you saw about what you planned to spend?", "answers": [{ "id": "yes", "label": "Yes, about that" }, { "id": "stretch", "label": "It's more than I planned, but I could get there" }, { "id": "unset", "label": "I haven't set a budget yet" }, { "id": "no", "label": "It's a lot more than I can spend" }] }
+]
+```
+
+Which answers fail is not in `config` (the page does not need it; it shows the page for the `outcome` it gets back). A question or answer the page does not know: draw it from the list anyway; it is all labels.
+
 ## Errors
 
 Every error is JSON `{"error": "<code>"}`, sometimes with `field` (a dotted path, e.g. `rooms.0.size`).
 
-| Status | `error`              | When                                                                                                           |
-| ------ | -------------------- | -------------------------------------------------------------------------------------------------------------- |
-| 400    | `bad_request`        | Not JSON, or no known `action`                                                                                 |
-| 403    | `origin_not_allowed` | An `Origin` header that is not allowed                                                                         |
-| 405    | `method_not_allowed` | Not `POST`                                                                                                     |
-| 413    | `too_large`          | Body over 16 KB                                                                                                |
-| 422    | `invalid`            | A shape or range problem (`field` says where): wrong job and room count, a size out of range, no parts         |
-| 422    | `unknown_option`     | A room type, size preset, part or level the current table does not have (`field` says which). Refresh `config` |
-| 429    | `rate_limited`       | Over the hourly limit                                                                                          |
-| 500    | `server_error`       | Anything else; nothing is stored                                                                               |
+| Status | `error`               | When                                                                                                           |
+| ------ | --------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 400    | `bad_request`         | Not JSON, or no known `action`                                                                                 |
+| 403    | `origin_not_allowed`  | An `Origin` header that is not allowed                                                                         |
+| 405    | `method_not_allowed`  | Not `POST`                                                                                                     |
+| 413    | `too_large`           | Body over 16 KB                                                                                                |
+| 422    | `invalid`             | A shape or range problem (`field` says where): wrong job and room count, a size out of range, no parts         |
+| 404    | `unknown_calculation` | `qualify`: no calculation with that `id`                                                                       |
+| 422    | `unknown_option`      | A room type, size preset, part or level the current table does not have (`field` says which). Refresh `config` |
+| 429    | `rate_limited`        | Over the hourly limit                                                                                          |
+| 500    | `server_error`        | Anything else; nothing is stored                                                                               |
 
 ## The sum
 
@@ -201,12 +255,19 @@ The booking site keeps the id for the tab and sends it with the enquiry; the dat
 Staff (any active staff member, through RLS) read the calculation on an enquiry with one embed:
 
 ```text
-enquiries?select=id,calculation_id,calculations(id,created_at,rate_version,job,answers,lines,industry_low_eur,industry_high_eur,q3_low_eur,q3_high_eur,shown_low_eur,shown_high_eur,source,utm_source,utm_medium,utm_campaign,utm_content,utm_term,calculator_rate_versions(checked_month))&id=eq.<enquiry id>
+enquiries?select=id,calculation_id,calculations(id,created_at,rate_version,job,answers,lines,industry_low_eur,industry_high_eur,q3_low_eur,q3_high_eur,shown_low_eur,shown_high_eur,source,utm_source,utm_medium,utm_campaign,utm_content,utm_term,qualify_answers,qualify_outcome,qualify_reason,qualified_at,calculator_rate_versions(checked_month))&id=eq.<enquiry id>
 ```
 
 - `calculations` is an object or null (the enquiry holds at most one).
 - `lines` is the `rooms` array of the `calculate` response with the industry figures added per part (`industry_low_eur`, `industry_high_eur`), for Dad's view.
 - `answers` is the request's `job`, `rooms` or `home`, as sent and validated.
+- **The four questions** (from 2026-12-13; all null until the visitor answers, and on older calculations):
+  - `qualify_answers`: an array in question order, each with the labels as shown at the time: `[{"question": "where", "question_label": "Where is the home?", "answer": "dublin", "answer_label": "Dublin"}, …]`.
+  - `qualify_outcome`: `yes` or `no`.
+  - `qualify_reason`: null on `yes`; on `no` the first failing reason, `area`, `rent`, `timing` or `budget`.
+  - `qualified_at`: when it was last answered (an answer again overwrites).
+  - **Booked anyway** is derived, not stored: the enquiry holds this calculation (it booked) and `qualify_outcome` is `no`. Nothing else is written.
+  - Read tolerantly: an unknown `question`, `answer` or `qualify_reason` from a newer release shows its stored labels or its raw value.
 - The console draws "What they saw on the calculator" from this (slice 2, part A; `src/lib/calculator-seen.ts`): under the now card on the enquiry page and as one line at the top of the actions sheet. It reads the stored `lines` with their own labels and the embedded version's `rates` only for size and level labels, the usual part count and the room type's `call_note`, so a room type, part or level the console does not know still reads, and a missing field leaves out only its piece.
 
 ## Settings (admins)

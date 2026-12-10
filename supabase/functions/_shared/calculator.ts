@@ -3,6 +3,7 @@
 // the arithmetic is unit tested with the rate card's worked checks (calculator.test.ts).
 // The figure is a guide price: never called an estimate or a quote.
 import { z } from 'zod'
+import { qualify, questionsForConfig, type Qualified } from './qualify.ts'
 
 // ---------------------------------------------------------------------------------------------
 // The rate table (one row of public.calculator_rate_versions; its `rates` document)
@@ -396,6 +397,7 @@ export function configOf(v: RateVersion) {
       levels: r.whole_home.levels.map((l) => ({ key: l.key, label: l.label, hint: l.hint })),
     },
     several_rooms_project_type_label: r.several_rooms.project_type_label,
+    questions: questionsForConfig(),
   }
 }
 
@@ -431,6 +433,8 @@ export type CalculatorDb = {
     rates: unknown
   } | null>
   save(c: StoredCalculation): Promise<void>
+  /** Stores the four answers and the outcome on a calculation; false when there is no such id. */
+  saveQualify(id: string, q: Qualified): Promise<boolean>
   /** One unit from a bucket for this caller; false when over the limit. */
   limit(bucket: 'read' | 'write'): Promise<boolean>
 }
@@ -448,14 +452,27 @@ export function originAllowed(origin: string | null): boolean {
 
 export const MAX_BODY_BYTES = 16_384
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export async function handleCalculator(body: unknown, deps: CalculatorDeps): Promise<Reply> {
   const action =
     typeof body === 'object' && body !== null ? (body as { action?: unknown }).action : undefined
-  if (action !== 'config' && action !== 'calculate')
+  if (action !== 'config' && action !== 'calculate' && action !== 'qualify')
     return { status: 400, body: { error: 'bad_request' } }
 
   if (!(await deps.db.limit(action === 'config' ? 'read' : 'write')))
     return { status: 429, body: { error: 'rate_limited' } }
+
+  if (action === 'qualify') {
+    const id = (body as { id?: unknown }).id
+    if (typeof id !== 'string' || !UUID.test(id))
+      return { status: 422, body: { error: 'invalid', field: 'id' } }
+    const q = qualify((body as { answers?: unknown }).answers)
+    if ('invalid' in q) return { status: 422, body: { error: 'invalid', field: q.invalid } }
+    if (!(await deps.db.saveQualify(id.toLowerCase(), q)))
+      return { status: 404, body: { error: 'unknown_calculation' } }
+    return { status: 200, body: { outcome: q.outcome, reason: q.reason } }
+  }
 
   const row = await deps.db.currentRates()
   const parsed = row ? ratesSchema.safeParse(row.rates) : null

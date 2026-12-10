@@ -89,8 +89,26 @@ select pg_temp.expect(
    where table_schema = 'public' and table_name = 'calculations')
   = array['id', 'created_at', 'rate_version', 'job', 'answers', 'lines', 'industry_low_eur',
           'industry_high_eur', 'q3_low_eur', 'q3_high_eur', 'shown_low_eur', 'shown_high_eur',
-          'source', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'],
+          'source', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
+          'qualify_answers', 'qualify_outcome', 'qualify_reason', 'qualified_at'],
   'calculations holds exactly these columns');
+
+-- The four questions (as the function's qualify stores them): a whole set, or nothing.
+update public.calculations set qualify_answers = '[{"question": "where", "answer": "elsewhere"}]',
+  qualify_outcome = 'no', qualify_reason = 'area', qualified_at = now()
+where id = '00000000-0000-4000-8000-0000000ca1c2';
+select pg_temp.expect((select qualify_reason = 'area' from public.calculations
+  where id = '00000000-0000-4000-8000-0000000ca1c2'), 'a no with its reason is stored');
+select pg_temp.expect_error($q$update public.calculations set qualify_outcome = 'yes'
+  where id = '00000000-0000-4000-8000-0000000ca1c2'$q$, '23514');
+select pg_temp.expect_error($q$update public.calculations set qualify_reason = 'colour'
+  where id = '00000000-0000-4000-8000-0000000ca1c2'$q$, '23514');
+select pg_temp.expect_error($q$update public.calculations set qualify_outcome = 'maybe'
+  where id = '00000000-0000-4000-8000-0000000ca1c2'$q$, '23514');
+select pg_temp.expect_error($q$update public.calculations set qualify_answers = '{}'
+  where id = '00000000-0000-4000-8000-0000000ca1c2'$q$, '23514');
+select pg_temp.expect_error($q$update public.calculations set qualify_outcome = null
+  where id = '00000000-0000-4000-8000-0000000ca1c2'$q$, '23514');
 
 create temp table res (name text primary key, value jsonb);
 grant all on res to anon;
@@ -133,6 +151,17 @@ select pg_temp.expect((select c.shown_low_eur = 9000 and c.source = 'blog:bathro
   where e.idempotency_key = '00000000-0000-4000-8000-0000000ca1e1'), 'staff read it through the enquiry');
 select pg_temp.expect((select count(*) = 1 from public.calculator_rate_versions where version = 1),
   'staff read the rates');
+-- The four answers and "booked anyway" (an enquiry holding a calculation whose outcome is no).
+reset role;
+update public.calculations set qualify_outcome = 'no', qualify_reason = 'timing', qualified_at = now(),
+  qualify_answers = '[{"question": "start", "question_label": "When would you like the work to start?", "answer": "looking", "answer_label": "I''m only looking at prices for now"}]'
+where id = '00000000-0000-4000-8000-0000000ca1c1';
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-4000-8000-0000000ca1a1');
+select pg_temp.expect((select c.qualify_outcome = 'no' and c.qualify_reason = 'timing'
+  and c.qualify_answers -> 0 ->> 'answer_label' = 'I''m only looking at prices for now'
+  from public.enquiries e join public.calculations c on c.id = e.calculation_id
+  where e.idempotency_key = '00000000-0000-4000-8000-0000000ca1e1'), 'staff read the answers: booked anyway');
 select pg_temp.expect_error($q$update public.calculator_rate_versions set show_industry = true$q$, '42501');
 select pg_temp.as_user('00000000-0000-4000-8000-0000000ca1a2');
 select pg_temp.expect((select count(*) = 0 from public.calculations), 'a non-staff user reads none');

@@ -4,6 +4,7 @@ import type { CustomerBooking } from '@/api/booking'
 import { usePublicVisitDisclaimer } from '@/api/wording'
 import { formatClock, formatLongDate } from '@/lib/format'
 import { ROUTE_COPY } from '@/lib/journey'
+import { salesVideoFor, type SalesVideo } from '@/lib/sales-video'
 import { WORDING } from '../../../supabase/functions/_shared/messages.ts'
 
 /** "Anna will ring you on 087 …" / "Anna will meet you at 12 Example Road, Dublin 8." */
@@ -42,6 +43,36 @@ function When({ booking }: { booking: CustomerBooking }) {
 }
 
 /**
+ * The sales video, under the confirmation details: native controls, its poster, no autoplay, and
+ * nothing fetched until the customer presses play (`preload="none"`). Only when approved and for
+ * the types it is meant for (src/lib/sales-video.ts); otherwise nothing at all.
+ */
+export function SalesVideoBlock({ mode, config }: { mode: string; config?: SalesVideo }) {
+  const video = salesVideoFor(mode, config)
+  if (!video) return null
+  return (
+    <section aria-labelledby="sales-video-heading" className="mt-8">
+      <h2 id="sales-video-heading" className="text-title text-ink font-medium">
+        {video.heading}
+      </h2>
+      <video
+        className="mt-3 aspect-[4/5] w-full max-w-sm rounded-md bg-black"
+        src={video.src}
+        poster={video.poster}
+        width={video.width}
+        height={video.height}
+        controls
+        playsInline
+        preload="none"
+      >
+        <track kind="captions" src={video.captions} srcLang="en" label="English" default />
+        <a href={video.src}>Watch the video</a>
+      </video>
+    </section>
+  )
+}
+
+/**
  * The receipt. It leads with the date, time and length and what will happen, then the
  * reference, then the change and cancel actions (`actions`). Shown only once the booking is
  * confirmed (calendar event created), so the heading matches the saved state.
@@ -51,12 +82,15 @@ export function BookingConfirmed({
   reference,
   actions,
   offer,
+  video,
 }: {
   booking: CustomerBooking
   reference: string
   actions?: ReactNode
   /** "Help us prepare (optional)", after the actions. */
   offer?: ReactNode
+  /** The sales video config (tests pass a fixture; the site uses src/lib/sales-video.ts). */
+  video?: SalesVideo
 }) {
   const visitDisclaimer = usePublicVisitDisclaimer()
   return (
@@ -76,6 +110,7 @@ export function BookingConfirmed({
         Reference <span className="text-ink font-mono">{reference}</span>
       </p>
       {actions}
+      <SalesVideoBlock mode={booking.type.mode} config={video} />
       {offer}
       <p className="text-muted-foreground mt-8">We will email you a confirmation.</p>
       <h2 className="text-title text-ink mt-8 font-medium">To prepare</h2>

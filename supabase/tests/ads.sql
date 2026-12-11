@@ -75,6 +75,17 @@ select pg_temp.expect_error($$update public.ad_variants set playback = 'once'
   where size = 'portrait' and version_id = '00000000-0000-4000-8000-00000000a602'$$, '23514');
 select pg_temp.expect_error($$update public.ad_variants set playback = 'sometimes'
   where size = 'square' and version_id = '00000000-0000-4000-8000-00000000a602'$$, '23514');
+-- A video that plays once may carry a voice; a loop or a still never does.
+select pg_temp.expect((select not has_audio from public.ad_variants where size = 'square'
+  and version_id = '00000000-0000-4000-8000-00000000a602'), 'videos are silent by default');
+update public.ad_variants set has_audio = true
+  where size = 'square' and version_id = '00000000-0000-4000-8000-00000000a602';
+select pg_temp.expect((select has_audio from public.ad_variants where size = 'square'
+  and version_id = '00000000-0000-4000-8000-00000000a602'), 'a video that plays once takes a voice');
+select pg_temp.expect_error($$update public.ad_variants set has_audio = true
+  where size = 'vertical' and version_id = '00000000-0000-4000-8000-00000000a602'$$, '23514');
+select pg_temp.expect_error($$update public.ad_variants set playback = 'loop', duration_ms = 6000
+  where size = 'square' and version_id = '00000000-0000-4000-8000-00000000a602'$$, '23514');
 
 -- The bucket is private.
 select pg_temp.expect((select not public from storage.buckets where id = 'ads'), 'ads bucket is private');

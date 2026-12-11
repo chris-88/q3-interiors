@@ -49,6 +49,8 @@ export type StaffWorld = {
   business: Record<string, unknown>
   /** Rows returned by the funnel_report RPC. */
   funnel: Record<string, unknown>[]
+  /** Rows returned by calculator_funnel (the Report's Funnel section); none when unset. */
+  calculatorFunnel?: Record<string, unknown>[]
   testCalendar: { email: string | null }
   /** Objects in the private `ads` bucket: path -> body and type. */
   adFiles: Map<string, { body: Buffer | string; type: string }>
@@ -328,6 +330,10 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
         })
       }
       if (table === 'rpc/funnel_report') return json(route, 200, world.funnel)
+      if (table === 'rpc/calculator_funnel') {
+        if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })
+        return json(route, 200, world.calculatorFunnel ?? [])
+      }
       if (table === 'rpc/add_job_material' && world.planLineDelayMs)
         await new Promise((r) => setTimeout(r, world.planLineDelayMs))
       const plan = jobPlanRpc(

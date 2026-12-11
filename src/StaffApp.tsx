@@ -14,6 +14,7 @@ import {
   StaffForgotRoute,
   StaffListRoute,
   StaffPeopleRoute,
+  StaffPhoneEnquiryRoute,
   StaffReportRoute,
   StaffSetPasswordRoute,
   StaffSettingsRoute,
@@ -109,6 +110,7 @@ export default function StaffApp() {
       <Routes>
         <Route path="/" element={<StaffListRoute />} />
         <Route path="/enquiries" element={<StaffListRoute />} />
+        <Route path="/enquiries/new" element={<StaffPhoneEnquiryRoute />} />
         <Route path="/enquiries/:id" element={<StaffDetailRoute />} />
         <Route path="/enquiries/:id/:task" element={<StaffTaskRoute />} />
         <Route path="/enquiries/:id/plan/:stage" element={<StaffTaskRoute />} />

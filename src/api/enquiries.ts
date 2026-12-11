@@ -141,6 +141,8 @@ const enquiryDetailSchema = enquirySummarySchema.extend({
   outcome_note: z.string().nullable(),
   // The website project the enquiry started from (a slug), if any; absent before 2026-11-28.
   inspiration: z.string().nullable().default(null),
+  /** Where it started: the customer's form (web) or a phone call Dad added (2026-12-11). */
+  origin: openEnum(['web', 'phone']).default('web'),
   // The price calculation the customer arrived with (calc=<id>), read tolerantly by
   // src/lib/calculator-seen.ts; null when none, absent before 2026-12-09.
   calculations: z.unknown().nullable().default(null),
@@ -200,7 +202,7 @@ export function useEnquiry(id: string) {
           `${SUMMARY_COLUMNS}, status_reason, marketing_opt_in, marketing_opt_in_at, updated_at,
            site_details, site_details_form_version, contact_request_reason,
            prepare_details, prepare_form_version, chase_flagged_at, chase_note, chase_flagged_by_name,
-           outcome_note, quote_date, won_date, inspiration,
+           outcome_note, quote_date, won_date, inspiration, origin,
            calculations (id, created_at, rate_version, job, answers, lines, industry_low_eur,
              industry_high_eur, q3_low_eur, q3_high_eur, shown_low_eur, shown_high_eur, source,
              qualify_answers, qualify_outcome, qualify_reason, qualified_at,

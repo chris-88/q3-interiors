@@ -208,6 +208,41 @@ or `{ "outcome": "no", "reason": "area" | "rent" | "timing" | "budget" }`.
 
 Which answers fail is not in `config` (the page does not need it; it shows the page for the `outcome` it gets back). A question or answer the page does not know: draw it from the list anyway; it is all labels.
 
+## `follow_up`
+
+"Leave your number" on the no page (vault brief `q3-qualifying-funnel-brief`, "Added 2026-12-11"): someone who did not qualify asks Q3 to get in touch later. The website shows the form for the reasons `timing` and `budget` only. Nothing is sent to the customer by the system: a person gets in touch.
+
+Request:
+
+```json
+{
+  "action": "follow_up",
+  "id": "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b",
+  "name": "Aoife",
+  "phone": "087 123 4567",
+  "email": "aoife@example.com",
+  "when": "6m",
+  "note": "Kitchen first, bathroom later."
+}
+```
+
+Response `200`: `{"ok": true}`.
+
+- `id`: the calculation's id (a UUID).
+- `name`: required, 1 to 80 characters after trimming, no line breaks.
+- `phone`: optional, 5 to 30 characters of digits, spaces and `+ ( ) - .`, with at least 5 digits.
+- `email`: optional, a plausible address (`something@something.tld`, no spaces), at most 254 characters.
+- At least one of `phone` and `email`; an empty string counts as absent.
+- `when`: `3m`, `6m` or `12m` ("In about 3 months", "In about 6 months", "In about a year").
+- `note`: optional, at most 500 characters.
+- Sending again for the same calculation replaces the earlier one (one per calculation).
+- Errors:
+  - `422 {"error": "invalid", "field": "<field>"}` for a missing or bad field (`field` is `id`, `name`, `phone`, `email`, `contact` when neither phone nor email is given, `when` or `note`);
+  - `404 {"error": "unknown_calculation"}` when there is no such calculation;
+  - `409 {"error": "not_eligible"}` when the calculation's outcome is not `no` (not answered, or qualified) (**Decided**, added to the brief's contract).
+- The same limit (per caller, `calculate`'s bucket) and the same origins as the other actions. The contact details are never logged.
+- Stored with the calculation in `calculation_follow_ups` and deleted with it: a calculation with a follow-up still follows the 13-month rule (it is not purged earlier, and not kept longer unless an enquiry holds the calculation); staff can delete a follow-up sooner.
+
 ## Errors
 
 Every error is JSON `{"error": "<code>"}`, sometimes with `field` (a dotted path, e.g. `rooms.0.size`).
@@ -219,6 +254,7 @@ Every error is JSON `{"error": "<code>"}`, sometimes with `field` (a dotted path
 | 405    | `method_not_allowed`  | Not `POST`                                                                                                     |
 | 413    | `too_large`           | Body over 16 KB                                                                                                |
 | 422    | `invalid`             | A shape or range problem (`field` says where): wrong job and room count, a size out of range, no parts         |
+| 409    | `not_eligible`        | `follow_up`: the calculation's outcome is not `no`                                                             |
 | 404    | `unknown_calculation` | `qualify`: no calculation with that `id`                                                                       |
 | 422    | `unknown_option`      | A room type, size preset, part or level the current table does not have (`field` says which). Refresh `config` |
 | 429    | `rate_limited`        | Over the hourly limit                                                                                          |

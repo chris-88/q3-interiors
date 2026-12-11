@@ -489,6 +489,20 @@ export function calculatorDb(addrHash: string): CalculatorDb {
         where id = ${id} returning id`
       return rows.length > 0
     },
+    async saveFollowUp(id, f) {
+      const [row] = await q`select qualify_outcome from public.calculations where id = ${id}`
+      if (!row) return 'unknown'
+      if (row.qualify_outcome !== 'no') return 'not_eligible'
+      // Sending again replaces the earlier one (and clears any "contacted").
+      await q`insert into public.calculation_follow_ups
+          (calculation_id, name, phone, email, get_in_touch, note)
+        values (${id}, ${f.name}, ${f.phone}, ${f.email}, ${f.when}, ${f.note})
+        on conflict (calculation_id) do update set
+          name = excluded.name, phone = excluded.phone, email = excluded.email,
+          get_in_touch = excluded.get_in_touch, note = excluded.note, created_at = now(),
+          contacted_at = null, contacted_by = null, contacted_by_name = null`
+      return 'ok'
+    },
     async limit(bucket) {
       const write = bucket === 'write'
       const [row] = await q`select calculator_limit_per_hour as w, booking_read_limit_per_hour as r

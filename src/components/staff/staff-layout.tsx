@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
+import { useOpenFollowUpCount } from '@/api/follow-ups'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, NavLink, useLocation } from 'react-router'
@@ -41,6 +42,21 @@ function AdsNavLabel() {
         <span className="bg-primary text-primary-foreground inline-flex min-w-5 justify-center rounded-full px-1.5 text-xs leading-5 font-medium">
           {waiting}
           <span className="sr-only"> waiting for review</span>
+        </span>
+      )}
+    </span>
+  )
+}
+
+function FollowUpsNavLabel() {
+  const open = useOpenFollowUpCount().data ?? 0
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      Follow-ups
+      {open > 0 && (
+        <span className="bg-primary text-primary-foreground inline-flex min-w-5 justify-center rounded-full px-1.5 text-xs leading-5 font-medium">
+          {open}
+          <span className="sr-only"> to get in touch with</span>
         </span>
       )}
     </span>
@@ -142,6 +158,7 @@ function Shell({ children, staff }: { children: ReactNode; staff?: StaffMember }
             {[
               ['/', 'Enquiries', true],
               ['/appointments', 'Appointments', true],
+              ['/follow-ups', 'Follow-ups', true],
               ['/ads', 'Ads', false],
               ['/report', 'Report', true],
               ['/settings', 'Settings', false],
@@ -158,7 +175,13 @@ function Shell({ children, staff }: { children: ReactNode; staff?: StaffMember }
                     }`
                   }
                 >
-                  {to === '/ads' ? <AdsNavLabel /> : label}
+                  {to === '/ads' ? (
+                    <AdsNavLabel />
+                  ) : to === '/follow-ups' ? (
+                    <FollowUpsNavLabel />
+                  ) : (
+                    label
+                  )}
                 </NavLink>
               </li>
             ))}

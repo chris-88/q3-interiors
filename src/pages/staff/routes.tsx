@@ -5,6 +5,7 @@ import { ProductsPage, TradespeoplePage } from './plan-lists-pages'
 import { EnquiryListPage } from './enquiry-list-page'
 import { AppointmentsPage } from './appointments-page'
 import { ReportPage } from './report-page'
+import { FollowUpsPage } from './follow-ups-page'
 import { SettingsPage } from './settings-page'
 import { PeoplePage } from './people-page'
 import { AdsPage } from './ads-list-page'
@@ -59,6 +60,14 @@ export function StaffTradespeopleRoute() {
   return (
     <StaffArea>
       <TradespeoplePage />
+    </StaffArea>
+  )
+}
+
+export function StaffFollowUpsRoute() {
+  return (
+    <StaffArea>
+      <FollowUpsPage />
     </StaffArea>
   )
 }

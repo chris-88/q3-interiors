@@ -878,6 +878,21 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
         world.testCalendar.email = clear ? null : (conn?.google_email ?? null)
         return json(route, 200, world.testCalendar.email)
       }
+      if (table === 'rpc/mark_follow_up_contacted' || table === 'rpc/delete_follow_up') {
+        if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })
+        const b = req.postDataJSON() as { p_calculation_id: string; p_contacted?: boolean }
+        const rows = (world.tables.calculation_follow_ups ?? []) as Record<string, unknown>[]
+        const row = rows.find((r) => r.calculation_id === b.p_calculation_id)
+        if (!row) return json(route, 404, { code: 'P0002', message: 'follow-up not found' })
+        if (table === 'rpc/delete_follow_up')
+          world.tables.calculation_follow_ups = rows.filter((r) => r !== row)
+        else {
+          const on = b.p_contacted !== false
+          row.contacted_at = on ? new Date(world.now ?? Date.now()).toISOString() : null
+          row.contacted_by_name = on ? caller.display_name : null
+        }
+        return json(route, 200, null)
+      }
       if (table === 'rpc/mark_campaign_link_used') {
         const id = (req.postDataJSON() as { p_campaign_id: string }).p_campaign_id
         for (const c of (world.tables.campaigns ?? []) as Record<string, unknown>[])

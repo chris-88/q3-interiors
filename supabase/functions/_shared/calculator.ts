@@ -3,6 +3,7 @@
 // the arithmetic is unit tested with the rate card's worked checks (calculator.test.ts).
 // The figure is a guide price: never called an estimate or a quote.
 import { z } from 'zod'
+import { parseFollowUp, type FollowUp } from './follow-up.ts'
 import { qualify, questionsForConfig, type Qualified } from './qualify.ts'
 
 // ---------------------------------------------------------------------------------------------
@@ -435,6 +436,8 @@ export type CalculatorDb = {
   save(c: StoredCalculation): Promise<void>
   /** Stores the four answers and the outcome on a calculation; false when there is no such id. */
   saveQualify(id: string, q: Qualified): Promise<boolean>
+  /** Stores (or replaces) the follow-up, when the calculation exists and its outcome is no. */
+  saveFollowUp(id: string, f: FollowUp): Promise<'ok' | 'unknown' | 'not_eligible'>
   /** One unit from a bucket for this caller; false when over the limit. */
   limit(bucket: 'read' | 'write'): Promise<boolean>
 }
@@ -457,11 +460,28 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export async function handleCalculator(body: unknown, deps: CalculatorDeps): Promise<Reply> {
   const action =
     typeof body === 'object' && body !== null ? (body as { action?: unknown }).action : undefined
-  if (action !== 'config' && action !== 'calculate' && action !== 'qualify')
+  if (
+    action !== 'config' &&
+    action !== 'calculate' &&
+    action !== 'qualify' &&
+    action !== 'follow_up'
+  )
     return { status: 400, body: { error: 'bad_request' } }
 
   if (!(await deps.db.limit(action === 'config' ? 'read' : 'write')))
     return { status: 429, body: { error: 'rate_limited' } }
+
+  if (action === 'follow_up') {
+    const b = body as Record<string, unknown>
+    if (typeof b.id !== 'string' || !UUID.test(b.id))
+      return { status: 422, body: { error: 'invalid', field: 'id' } }
+    const f = parseFollowUp(b)
+    if ('invalid' in f) return { status: 422, body: { error: 'invalid', field: f.invalid } }
+    const saved = await deps.db.saveFollowUp(b.id.toLowerCase(), f)
+    if (saved === 'unknown') return { status: 404, body: { error: 'unknown_calculation' } }
+    if (saved === 'not_eligible') return { status: 409, body: { error: 'not_eligible' } }
+    return { status: 200, body: { ok: true } }
+  }
 
   if (action === 'qualify') {
     const id = (body as { id?: unknown }).id

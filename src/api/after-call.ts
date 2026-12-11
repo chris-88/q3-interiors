@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
 import { parseOne } from '@/lib/tolerant'
 import { ApiError, toApiError } from './errors'
+import { SITE_URL } from '../../supabase/functions/_shared/site.ts'
 
 function useInvalidateEnquiry(enquiryId: string) {
   const queryClient = useQueryClient()
@@ -23,6 +24,55 @@ export function useCallHeldEarly(enquiryId: string) {
   return useMutation({
     mutationFn: async () => {
       const { error } = await supabase.rpc('record_call_held_early', { p_enquiry_id: enquiryId })
+      if (error) throw toApiError(error)
+    },
+    onSettled: invalidate,
+  })
+}
+
+/** The customer's visit booking page for one link (the same page the emailed link opens). */
+export const visitLinkUrl = (token: string) => `${SITE_URL}/#/book/${token}?visit=1`
+
+/** The message Dad sends from his own phone (brief, slice 3). */
+export function visitLinkMessage(first: string, staffFirst: string, url: string): string {
+  const hi = first ? `Hi ${first}, ` : 'Hi, '
+  const who = staffFirst ? `${staffFirst} from Q3 Interiors here.` : 'Q3 Interiors here.'
+  return `${hi}${who} Pick a time for the site visit: ${url}`
+}
+
+const sharedLinkSchema = z.object({
+  access_token: z.string(),
+  expires_at: z.string(),
+  first_name: z.string().default(''),
+  staff_first_name: z.string().default(''),
+})
+
+/** A fresh link to share (nothing recorded yet): the message and the address. */
+export function useShareVisitLink(enquiryId: string) {
+  return useMutation({
+    mutationFn: async (): Promise<{ url: string; message: string; first: string }> => {
+      const { data, error } = await supabase.rpc('share_visit_link', { p_enquiry_id: enquiryId })
+      if (error) throw toApiError(error)
+      const link = parseOne(sharedLinkSchema, data, 'the visit link')
+      const url = visitLinkUrl(link.access_token)
+      return {
+        url,
+        message: visitLinkMessage(link.first_name, link.staff_first_name, url),
+        first: link.first_name,
+      }
+    },
+  })
+}
+
+/** The link went out from the phone (the share sheet finished) or was copied to send. */
+export function useRecordVisitLinkShared(enquiryId: string) {
+  const invalidate = useInvalidateEnquiry(enquiryId)
+  return useMutation({
+    mutationFn: async (how: 'shared' | 'copied') => {
+      const { error } = await supabase.rpc('record_visit_link_shared', {
+        p_enquiry_id: enquiryId,
+        p_how: how,
+      })
       if (error) throw toApiError(error)
     },
     onSettled: invalidate,

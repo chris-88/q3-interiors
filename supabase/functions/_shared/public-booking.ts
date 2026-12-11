@@ -57,6 +57,15 @@ const requestSchema = z.discriminatedUnion('action', [
         appointment_preference: z.enum(['phone', 'on_site']).optional(),
         site_street: z.string().max(150).optional(),
         site_unit: z.string().max(60).optional(),
+        // A phone enquiry's visit link: what Dad noted, and what he could not ask (the database
+        // takes these only for a phone enquiry).
+        email: z.string().max(254).optional(),
+        location: z.string().max(80).optional(),
+        description: z.string().max(1000).optional(),
+        project_type: z.string().max(40).optional(),
+        project_type_other: z.string().max(200).optional(),
+        rooms_involved: z.string().max(200).optional(),
+        kitchen_layout: z.string().max(40).optional(),
       })
       .strict()
       .refine((d) => Object.keys(d).length > 0),
@@ -250,10 +259,25 @@ export async function handlePublic(raw: unknown, deps: PublicDeps): Promise<Publ
       const connection = staff ? await db.getConnection(staff) : null
       const { name, phone, location, appointment_preference: preference } = enquiry.answers
       const text = (v: unknown) => (typeof v === 'string' ? v : null)
+      // A phone enquiry's page never shows the number Dad took (brief, slice 3).
+      const byPhone = enquiry.origin === 'phone'
+      const a = enquiry.answers
       return ok({
         reference: enquiry.reference,
         firstName: typeof name === 'string' ? name.split(/\s+/)[0] : null,
-        phone: text(phone),
+        origin: byPhone ? 'phone' : 'web',
+        // What was noted on the call, for the customer to check (a phone enquiry only).
+        noted: byPhone
+          ? {
+              projectType: text(a.project_type),
+              projectTypeOther: text(a.project_type_other),
+              roomsInvolved: text(a.rooms_involved),
+              kitchenLayout: text(a.kitchen_layout),
+              description: text(a.description),
+            }
+          : null,
+        hasEmail: typeof a.email === 'string' && a.email.trim() !== '',
+        phone: byPhone ? null : text(phone),
         location: text(location),
         // Form v2 saves the customer's choice from the landing page; v1 enquiries have none.
         preference: preference === 'phone' || preference === 'on_site' ? preference : null,

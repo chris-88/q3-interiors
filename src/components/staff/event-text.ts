@@ -27,6 +27,7 @@ const EVENT_TEXT: Record<string, string> = {
   quote_requested: 'Customer asked for their quote',
   call_held_early: 'We already spoke',
   visit_link_sent: 'Site visit link sent',
+  visit_link_shared: 'Visit link shared',
   visit_booked_by_staff: 'Site visit booked for the customer',
   call_booked_by_staff: 'Call booked for the customer',
   plan_started: 'Job plan started',

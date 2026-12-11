@@ -296,7 +296,7 @@ test('a missed call or visit: its own stage, Ring first, then rebook; not "Estim
   await expect(primaryAction(page)).toHaveText('Ring Gerry')
   const visitActions = await offered(page)
   expect(visitActions).toContain('Book the site visit')
-  expect(visitActions).toContain('Send a booking link')
+  expect(visitActions).toContain('Send the visit link')
   expect(visitActions).not.toContain('Write the estimate')
   expect(visitActions).not.toContain('Mark won')
   await shot(page, 'missed-visit')
@@ -304,7 +304,7 @@ test('a missed call or visit: its own stage, Ring first, then rebook; not "Estim
   await page.goto('/#/enquiries/e-miss01')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ciara Test')
   await expect(primaryAction(page)).toHaveText('Ring Ciara')
-  expect(await offered(page)).not.toContain('Send a booking link')
+  expect(await offered(page)).not.toContain('Send the visit link')
 
   // A missed appointment already has its attendance: nothing to wrap up on Appointments.
   await page.goto('/#/appointments')

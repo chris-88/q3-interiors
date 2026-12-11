@@ -279,8 +279,8 @@ export const ACTIONS: Record<ActionKey, ActionDef> = {
     href: (e) => `#/enquiries/${e.id}/visit`,
   },
   send_link: {
-    title: () => 'Send a booking link',
-    line: 'Emails a link to pick their own visit time',
+    title: () => 'Send the visit link',
+    line: 'Share it from your phone, or email it, to pick their own visit time',
     panel: ({ enquiry, close }) => <SendLinkPanel enquiry={enquiry} onClose={close} />,
   },
   move: {

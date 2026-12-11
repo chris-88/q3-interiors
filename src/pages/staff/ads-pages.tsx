@@ -91,7 +91,8 @@ const prefersReducedMotion = () =>
 /**
  * The published MP4: autoplay, muted, looping; tap to pause. Reduced motion: poster and Play. A
  * video that plays once (a sales video) does not loop, holds its last frame, and has a position
- * bar with the time, so the whole of it can be checked.
+ * bar with the time, so the whole of it can be checked. A video with a recorded voice plays with
+ * sound: it waits for Play (browsers refuse sound before a tap) and uses the browser's own controls.
  */
 function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
   const [reduce] = useState(prefersReducedMotion)
@@ -102,10 +103,10 @@ function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
   const [time, setTime] = useState({ at: 0, of: 0 })
   useEffect(() => {
     const el = ref.current
-    if (!el || !video.url) return
+    if (!el || !video.url || option.sound) return
     el.muted = true
     if (!reduce) void el.play().catch(() => setPlaying(false))
-  }, [video.url, reduce])
+  }, [video.url, reduce, option.sound])
   const toggle = () => {
     const el = ref.current
     if (!el) return
@@ -124,11 +125,15 @@ function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
       style={{ aspectRatio: `${option.width} / ${option.height}` }}
     >
       {video.url ? (
+        // A staff check of the published file: a voiced video shows each sentence's key line on
+        // screen as it is spoken; there is no separate caption file yet.
+        // oxlint-disable-next-line jsx-a11y/media-has-caption
         <video
           ref={ref}
           src={video.url}
           poster={poster.url ?? undefined}
-          muted
+          muted={!option.sound}
+          controls={option.sound}
           loop={!option.once}
           playsInline
           preload="auto"
@@ -144,7 +149,7 @@ function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
       ) : (
         <Skeleton className="size-full rounded-none" />
       )}
-      {video.url && (
+      {video.url && !option.sound && (
         <button
           type="button"
           onClick={toggle}
@@ -158,7 +163,7 @@ function AdVideo({ option, title }: { option: PreviewOption; title: string }) {
           )}
         </button>
       )}
-      {option.once && video.url && (
+      {option.once && !option.sound && video.url && (
         <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 bg-black/60 px-3 py-1 text-sm text-white">
           <label className="flex min-h-12 flex-1 items-center">
             <span className="sr-only">Position in the video</span>

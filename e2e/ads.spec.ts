@@ -379,6 +379,42 @@ test('reduced motion: no autoplay, the poster with a play button', async ({ page
   await expect(page.getByRole('button', { name: 'Play the video' })).toBeVisible()
 })
 
+test('a video with a recorded voice plays with sound and the browser controls', async ({
+  page,
+}) => {
+  const world = await installFakeStaff(page)
+  const ad = animatedAd(
+    world,
+    {
+      id: 'sv2',
+      name: 'While we work out your estimate',
+      set: null,
+      position: null,
+      status: 'new',
+    },
+    '2026-12-11T10:00:00Z',
+  )
+  ad.ad_versions[0]!.ad_variants = ad.ad_versions[0]!.ad_variants.map((v) => ({
+    ...v,
+    duration_ms: 212_000,
+    playback: 'once',
+    has_audio: true,
+  }))
+  world.tables.ads = [ad]
+  await page.goto('/#/ads/sv2')
+  await signIn(page, 'staff@example.com', 'another long password')
+  const preview = page.getByRole('region', { name: 'Preview' })
+  const video = preview.locator('video')
+  await expect(video).toHaveAttribute('src', /^blob:/)
+  await expect(video).toHaveAttribute('controls', '')
+  expect(await video.evaluate((v: HTMLVideoElement) => v.muted)).toBe(false)
+  expect(await video.evaluate((v: HTMLVideoElement) => v.loop)).toBe(false)
+  // The browser's own controls replace the tap-to-play button and the position bar.
+  await expect(page.getByRole('button', { name: /the video$/ })).toHaveCount(0)
+  await expect(page.getByLabel('Position in the video')).toHaveCount(0)
+  await expect(page.getByText('3 minutes 32 seconds, plays once, with sound')).toBeVisible()
+})
+
 test('an ad published as images shows Feed and Stories in the sandboxed frame', async ({
   page,
 }) => {

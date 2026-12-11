@@ -31,6 +31,8 @@ export const funnelRowSchema = z.object({
   won: n,
   booked_other: n,
   booked_after: n,
+  /** How many of booked_other were phone enquiries (absent before 2026-12-12). */
+  booked_other_phone: n.default(0),
 })
 export type CalculatorFunnelRow = z.infer<typeof funnelRowSchema>
 
@@ -144,6 +146,92 @@ export function wholeRun(r: CalculatorFunnelRow): { booked: string | null; won: 
 export function campaignTitle(r: Pick<CalculatorFunnelRow, 'campaign' | 'name'>): string {
   if (r.campaign === '(unknown)') return 'No campaign'
   return r.name ? `${r.name} (${r.campaign})` : r.campaign
+}
+
+// ---------------------------------------------------------------------------------------------
+// The phone line (public.phone_funnel)
+// ---------------------------------------------------------------------------------------------
+
+const count = z.object({ count: n })
+export const phoneFunnelSchema = z.object({
+  taps: n,
+  taps_by_page: z
+    .array(z.unknown())
+    .default([])
+    .transform((rows) =>
+      rows.flatMap((r) => {
+        const p = count.extend({ path: z.string() }).safeParse(r)
+        return p.success ? [p.data] : []
+      }),
+    ),
+  taps_by_campaign: z
+    .array(z.unknown())
+    .default([])
+    .transform((rows) =>
+      rows.flatMap((r) => {
+        const p = count.extend({ campaign: z.string() }).safeParse(r)
+        return p.success ? [p.data] : []
+      }),
+    ),
+  enquiries: n,
+  call_held: n,
+  /** Null until visit links are recorded (slice C). */
+  visit_links_shared: z.coerce.number().int().nonnegative().nullable().catch(null).default(null),
+  visits_booked: n,
+  estimate_sent: n,
+  quote_sent: n,
+  won: n,
+})
+export type PhoneFunnel = z.infer<typeof phoneFunnelSchema>
+
+/** The phone enquiries' steps, each as a share of the step before (as the main list). */
+export function phoneStepsOf(p: PhoneFunnel): Step[] {
+  const steps: Step[] = [
+    { key: 'enquiries', label: 'Phone enquiries added', count: p.enquiries, of: null, extra: [] },
+    {
+      key: 'call_held',
+      label: 'Call held',
+      count: p.call_held,
+      of: ofText(p.call_held, p.enquiries),
+      extra: [],
+    },
+  ]
+  let before = p.call_held
+  if (p.visit_links_shared !== null) {
+    steps.push({
+      key: 'visit_links_shared',
+      label: 'Visit link shared',
+      count: p.visit_links_shared,
+      of: ofText(p.visit_links_shared, p.call_held),
+      extra: [],
+    })
+  }
+  steps.push({
+    key: 'visits_booked',
+    label: 'Site visit booked',
+    count: p.visits_booked,
+    of: ofText(p.visits_booked, p.visit_links_shared ?? before),
+    extra: [],
+  })
+  before = p.visits_booked
+  steps.push(
+    {
+      key: 'estimate_sent',
+      label: 'Estimate sent',
+      count: p.estimate_sent,
+      of: ofText(p.estimate_sent, before),
+      extra: [],
+    },
+    {
+      key: 'quote_sent',
+      label: 'Quote sent',
+      count: p.quote_sent,
+      of: ofText(p.quote_sent, p.estimate_sent),
+      extra: [],
+    },
+    { key: 'won', label: 'Won', count: p.won, of: ofText(p.won, p.quote_sent), extra: [] },
+  )
+  return steps
 }
 
 /** Cost per qualified lead and per booking, only where spend was entered and there is someone. */

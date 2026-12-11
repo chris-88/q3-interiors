@@ -51,6 +51,8 @@ export type StaffWorld = {
   funnel: Record<string, unknown>[]
   /** Rows returned by calculator_funnel (the Report's Funnel section); none when unset. */
   calculatorFunnel?: Record<string, unknown>[]
+  /** What phone_funnel returns (the Report's phone line); zeros when unset. */
+  phoneFunnel?: Record<string, unknown>
   testCalendar: { email: string | null }
   /** Objects in the private `ads` bucket: path -> body and type. */
   adFiles: Map<string, { body: Buffer | string; type: string }>
@@ -330,6 +332,25 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
         })
       }
       if (table === 'rpc/funnel_report') return json(route, 200, world.funnel)
+      if (table === 'rpc/phone_funnel') {
+        if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })
+        return json(
+          route,
+          200,
+          world.phoneFunnel ?? {
+            taps: 0,
+            taps_by_page: [],
+            taps_by_campaign: [],
+            enquiries: 0,
+            call_held: 0,
+            visit_links_shared: null,
+            visits_booked: 0,
+            estimate_sent: 0,
+            quote_sent: 0,
+            won: 0,
+          },
+        )
+      }
       if (table === 'rpc/calculator_funnel') {
         if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })
         return json(route, 200, world.calculatorFunnel ?? [])

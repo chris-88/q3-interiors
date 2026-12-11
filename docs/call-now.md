@@ -8,9 +8,11 @@ The number itself (087 239 2436) lives in the website. This endpoint never retur
 
 ```text
 https://api.chrisquinn.ie/q3-interiors/functions/v1/call-now
+apikey: <the booking site's public anon key>
+Authorization: Bearer <the same anon key>
 ```
 
-- **No key, no custom headers (Decided).** The function is public in the stack's functions router (like the Google sign-in return), so the page needs no anon key. Both calls are then "simple" requests: a plain `GET`, and a `POST` whose body is `text/plain` (what `navigator.sendBeacon` sends for a string). Neither triggers a CORS preflight. `application/json` is also accepted.
+- **Anon key (Decided 2026-12-11, as for the calculator):** the stack's functions router checks for a JWT, and the anon key satisfies it. It is the same public key the website already uses for the calculator, from its own build-time config; it grants nothing else. The key must be in the headers: the gateway and the router ignore `?apikey=` in the address (tested on live: 401 `UNAUTHORIZED_NO_AUTH_HEADER`), so `navigator.sendBeacon`, which cannot set headers, is not used. The headers make the browser send a CORS preflight first; the gateway answers it for any origin.
 - **Origins:** a request whose `Origin` header is present and not allowed gets `403 {"error":"origin_not_allowed"}`. Allowed: `https://q3interiors.ie`, `https://book.q3interiors.ie`, and any `http://127.0.0.1:<port>` or `http://localhost:<port>` (local previews). A request with no `Origin` (a server, `curl`) is allowed and limited like any other.
 - **Limits** (per address per hour; only a keyed hash of the address is used, never stored with a tap): `status` counts against the booking read limit (`booking_read_limit_per_hour`, 300); `tap` has its own bucket, `call_now_tap_limit_per_hour`, default 30. Over the limit: `429 {"error":"rate_limited"}`.
 - **Nothing is stored on the visitor's device** by either call, and the function sets no cookie.
@@ -58,17 +60,23 @@ Response `200`, `Cache-Control: public, max-age=60`:
 ## `tap`: count one tap
 
 ```js
-navigator.sendBeacon(
-  'https://api.chrisquinn.ie/q3-interiors/functions/v1/call-now',
-  JSON.stringify({
+fetch('https://api.chrisquinn.ie/q3-interiors/functions/v1/call-now', {
+  method: 'POST',
+  keepalive: true,
+  headers: {
+    apikey: ANON_KEY,
+    Authorization: `Bearer ${ANON_KEY}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
     action: 'tap',
     path: location.pathname,
     utm: { source: 'instagram', medium: 'paid', campaign: 'spring', content: null, term: null },
   }),
-)
+}).catch(() => {})
 ```
 
-The body is JSON, sent as `text/plain` (a string beacon) or `application/json`; at most 2 KB, else `413 {"error":"too_large"}`. Not JSON, or no `"action"`: `400 {"error":"bad_request"}`.
+A `tel:` link does not unload the page, so `keepalive` is only a safeguard. The page never waits for the answer and ignores every failure. The body is JSON (`application/json`; `text/plain` is accepted too), at most 2 KB, else `413 {"error":"too_large"}`. Not JSON, or no `"action"`: `400 {"error":"bad_request"}`.
 
 - `action`: `"tap"`.
 - `path`: the page's path, required: starts with `/`, at most 200 characters, no spaces or control characters. Anything from `?` or `#` on is dropped before storing. Otherwise `422 {"error":"invalid","field":"path"}`.

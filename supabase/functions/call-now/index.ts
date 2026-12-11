@@ -1,7 +1,7 @@
-// "Call now" on the website (contract: docs/call-now.md). Public in the functions router (no key),
-// so a plain GET and a text/plain beacon need no preflight. GET: whether calls are being taken
-// now; POST {"action":"tap"}: count a tap. Logs never include bodies. The caller's address is used
-// only as a keyed hash for the limit, never stored with a tap.
+// "Call now" on the website (contract: docs/call-now.md). Called with the anon key (the router's
+// JWT check), as the calculator is. GET: whether calls are being taken now; POST
+// {"action":"tap"}: count a tap. Logs never include bodies. The caller's address is used only as
+// a keyed hash for the limit, never stored with a tap.
 import {
   type CallNowDeps,
   type CallStatus,

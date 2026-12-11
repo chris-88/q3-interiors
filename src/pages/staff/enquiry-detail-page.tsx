@@ -713,6 +713,12 @@ function EnquiryView({ enquiry, now }: { enquiry: EnquiryDetail; now: number }) 
               Came from the website: {websiteProjectLine(enquiry.inspiration)}
             </p>
           )}
+          {enquiry.origin === 'phone' && (
+            <p className="text-sm">Phone enquiry, added after a call</p>
+          )}
+          {!mailHref(enquiry.answers.email) && (
+            <p className="text-sm">No email yet. Nothing is emailed to them until they give one.</p>
+          )}
         </div>
         <StageStrip enquiry={enquiry} view={view} now={now} />
         {notice && (

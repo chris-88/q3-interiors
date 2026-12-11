@@ -72,6 +72,8 @@ Every enquiry has exactly one stage, worked out in the browser by `stageOf()` in
 
 ### The list
 
+- **New phone enquiry** sits above the search, one tap on a phone; it opens a task screen (`/#/enquiries/new`) with Save in the task bar and goes on to the new enquiry at Call held.
+
 - **Groups:** Your move (overdue first, then oldest due), In the diary (next first), Waiting on them (soonest good-until first, undated last), Jobs on (won jobs until every stage of the plan is done; the second line is "Next: First fix plumbing · Pat" or "Plan not started"). Each group shows its count. Finished (lost, closed, or won with every stage done) sits behind a link. When a job counts as finished is the coordinator's default pending Chris's answer.
 - **Rows** are two lines and at least 64px tall:
   - Line 1: the name and the due chip.

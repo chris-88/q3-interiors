@@ -3,6 +3,7 @@ import { EnquiryDetailPage } from './enquiry-detail-page'
 import { EnquiryTaskPage } from './enquiry-task-page'
 import { ProductsPage, TradespeoplePage } from './plan-lists-pages'
 import { EnquiryListPage } from './enquiry-list-page'
+import { PhoneEnquiryPage } from './phone-enquiry-page'
 import { AppointmentsPage } from './appointments-page'
 import { ReportPage } from './report-page'
 import { FollowUpsPage } from './follow-ups-page'
@@ -28,6 +29,14 @@ export function StaffListRoute() {
   return (
     <StaffArea>
       <EnquiryListPage />
+    </StaffArea>
+  )
+}
+
+export function StaffPhoneEnquiryRoute() {
+  return (
+    <StaffArea>
+      <PhoneEnquiryPage />
     </StaffArea>
   )
 }

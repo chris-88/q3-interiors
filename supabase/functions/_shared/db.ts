@@ -29,6 +29,7 @@ import type {
 import type { AccountStore, StaffAccount } from './staff-accounts.ts'
 import type { BridgeDb, EventStatus, PrefillRaw } from './estimates-bridge.ts'
 import type { CalculatorDb } from './calculator.ts'
+import type { CallNowDeps } from './call-now.ts'
 
 let shared: ReturnType<typeof postgres> | null = null
 
@@ -457,6 +458,28 @@ export const bridgeStore: BridgeDb = {
   },
 }
 const BRIDGE_LIMIT = 600
+
+/** "Call now" taps and limits, bound to one caller's address hash (never stored with a tap). */
+export function callNowDb(addrHash: string): Pick<CallNowDeps, 'saveTap' | 'limit'> {
+  const q = sql()
+  return {
+    async saveTap(t) {
+      await q`insert into public.call_now_taps (path, utm_source, utm_medium, utm_campaign,
+          utm_content, utm_term)
+        values (${t.path}, ${t.utm.source}, ${t.utm.medium}, ${t.utm.campaign}, ${t.utm.content},
+          ${t.utm.term})`
+    },
+    async limit(bucket) {
+      const tap = bucket === 'tap'
+      const [row] = await q`select call_now_tap_limit_per_hour as t,
+        booking_read_limit_per_hour as r from public.booking_settings limit 1`
+      const n = Number((tap ? row?.t : row?.r) ?? (tap ? 30 : 300))
+      const [ok] = await q`select private.rate_limit_take(${tap ? 'call_now' : 'booking_read'},
+        ${addrHash}, ${null}, ${n}) as ok`
+      return Boolean(ok?.ok)
+    },
+  }
+}
 
 /** The price calculator's store, bound to one caller's address hash (never the address). */
 export function calculatorDb(addrHash: string): CalculatorDb {

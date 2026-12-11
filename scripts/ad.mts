@@ -101,6 +101,7 @@ type AdJson = {
 /** A recorded voice: AAC stereo in the MP4, at least AUDIO_MIN_BITRATE, at the recorded loudness. */
 const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a']
 const AUDIO_BITRATE = 160_000
+const AUDIO_RATE = 48_000
 const AUDIO_MIN_BITRATE = 128_000
 const AUDIO_TAIL_MAX_MS = 5000
 
@@ -358,6 +359,10 @@ function encode(
 ) {
   // A mono voice is copied to both sides at its own level (ffmpeg's own upmix lowers it by 3 dB).
   const mono = voice !== null && Number(ffprobe(voice.file).streams[0]?.channels) === 1
+  // Without an edit list, AAC's 1024 priming samples sit at the start of the track: shift nothing
+  // (non-negative timestamps keep the video at exactly 30/1) and end the padding 1024 samples
+  // early so both tracks end together (counted at the output rate, hence the resample first).
+  const endSample = voice ? (voice.durationMs * AUDIO_RATE) / 1000 - 1024 : 0
   const audio = voice
     ? [
         '-map',
@@ -369,11 +374,11 @@ function encode(
         '-b:a',
         String(AUDIO_BITRATE),
         '-ar',
-        '48000',
+        String(AUDIO_RATE),
         '-af',
-        `${mono ? 'pan=stereo|c0=c0|c1=c0' : 'aformat=channel_layouts=stereo'},apad`,
-        '-t',
-        String(voice.durationMs / 1000),
+        `${mono ? 'pan=stereo|c0=c0|c1=c0' : 'aformat=channel_layouts=stereo'},aresample=${AUDIO_RATE},apad,atrim=end_sample=${endSample}`,
+        '-avoid_negative_ts',
+        'make_non_negative',
       ]
     : ['-an']
   execFileSync(

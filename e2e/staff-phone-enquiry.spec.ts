@@ -174,3 +174,84 @@ test.describe('desktop', () => {
     await shot(page, 'phone-enquiry-desktop')
   })
 })
+
+async function savedPhoneEnquiry(page: Page) {
+  const world = await start(page)
+  await page.getByRole('link', { name: 'New phone enquiry' }).click()
+  await page.getByLabel('Name').fill('Aoife Sample')
+  await page.getByLabel('Phone').fill('089 900 0411')
+  await page.getByRole('radio', { name: 'Bathroom' }).check()
+  await page.getByLabel('Where the home is (optional)').fill('Dublin 7')
+  await page.getByRole('button', { name: 'Save enquiry' }).click()
+  await expect(page.getByRole('heading', { name: 'Aoife Sample' })).toBeVisible()
+  return world
+}
+
+test('the visit link is shared from the phone with the message, and the enquiry says so', async ({
+  page,
+}) => {
+  // The phone's share sheet: what it was given is kept for the test.
+  await page.addInitScript(() => {
+    const w = window as unknown as { shared: unknown[] }
+    w.shared = []
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (data: unknown) => {
+        w.shared.push(data)
+      },
+    })
+  })
+  const world = await savedPhoneEnquiry(page)
+  await page.getByRole('button', { name: 'Choose the next step' }).click()
+  await page.getByRole('button', { name: 'Send the visit link' }).click()
+  // No email: only sharing from the phone, and the panel says why.
+  await expect(page.getByText('No email yet, so it cannot be emailed.')).toBeVisible()
+  await page.getByRole('button', { name: 'Get the link' }).click()
+  const message =
+    'Hi Aoife, Sam from Q3 Interiors here. Pick a time for the site visit: https://book.q3interiors.ie/#/book/tok-e-ph0002?visit=1'
+  await expect(page.getByText(message)).toBeVisible()
+  await shot(page, 'phone-visit-share')
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  await expect(page.getByText('Visit link shared with Aoife.')).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { shared: unknown[] }).shared)).toEqual([
+    { text: message },
+  ])
+  expect(world.rpcCalls.find((c) => c.name === 'record_visit_link_shared')?.body).toMatchObject({
+    p_how: 'shared',
+  })
+  await page.keyboard.press('Escape')
+  // The enquiry now waits on them.
+  await expect(nowCard(page)).toContainText(/Waiting on Aoife/)
+})
+
+test('without a share sheet, the message is copied and the enquiry says so', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { copied: string[] }
+    w.copied = []
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (t: string) => {
+          w.copied.push(t)
+        },
+      },
+    })
+  })
+  const world = await savedPhoneEnquiry(page)
+  await page.getByRole('button', { name: 'Choose the next step' }).click()
+  await page.getByRole('button', { name: 'Send the visit link' }).click()
+  await page.getByRole('button', { name: 'Get the link' }).click()
+  await expect(page.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Copy the message' }).click()
+  await expect(
+    page.getByText('Message copied. Paste it into a text or WhatsApp to Aoife.'),
+  ).toBeVisible()
+  const copied = await page.evaluate(() => (window as unknown as { copied: string[] }).copied)
+  expect(copied[0]).toMatch(
+    /^Hi Aoife, Sam from Q3 Interiors here\. Pick a time for the site visit: https:\/\/book\.q3interiors\.ie\/#\/book\/.+\?visit=1$/,
+  )
+  expect(world.rpcCalls.find((c) => c.name === 'record_visit_link_shared')?.body).toMatchObject({
+    p_how: 'copied',
+  })
+})

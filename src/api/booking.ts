@@ -66,6 +66,20 @@ const contextSchema = z.object({
     .array(z.unknown())
     .transform((rows) => parseRows(typeOptionSchema, rows, 'appointment types')),
   booking: bookingSchema.nullable(),
+  // A phone enquiry's visit link (2026-12-11): what was noted on the call, and whether an email
+  // is on file. Defaults keep the page as before against an older function.
+  origin: z.string().default('web'),
+  noted: z
+    .object({
+      projectType: z.string().nullable(),
+      projectTypeOther: z.string().nullable(),
+      roomsInvolved: z.string().nullable(),
+      kitchenLayout: z.string().nullable(),
+      description: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
+  hasEmail: z.boolean().default(true),
 })
 export type BookingContext = z.infer<typeof contextSchema>
 export type AppointmentTypeOption = BookingContext['types'][number]
@@ -154,6 +168,14 @@ export type DetailsPatch = {
   appointment_preference?: 'phone' | 'on_site'
   site_street?: string
   site_unit?: string
+  // A phone enquiry only (the server refuses them otherwise).
+  email?: string
+  location?: string
+  description?: string
+  project_type?: string
+  project_type_other?: string
+  rooms_involved?: string
+  kitchen_layout?: string
 }
 
 /** The server refused the details as invalid: the field needs attention, not a retry. */

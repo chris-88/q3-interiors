@@ -605,3 +605,86 @@ describe('token encryption', () => {
     expect(await decryptSecret(ct, k)).toBe('1//refresh-token')
   })
 })
+
+describe('public booking: a phone enquiry’s visit link', () => {
+  // Added by staff after a call (form phone_enquiry@1): no email or address yet.
+  const byPhone = {
+    name: 'Aoife Sample',
+    phone: '089 900 0411',
+    project_type: 'several_rooms',
+    rooms_involved: 'Kitchen and hall',
+    location: 'Dublin 7',
+    appointment_preference: 'on_site',
+  }
+
+  it('shows what was noted and never the number Dad took', async () => {
+    const { db, deps } = setup()
+    db.addEnquiry(byPhone, TOKEN_A, { origin: 'phone' })
+    const ctx = await call(deps, { action: 'context', token: TOKEN_A })
+    expect(ctx.body).toMatchObject({
+      firstName: 'Aoife',
+      origin: 'phone',
+      phone: null,
+      location: 'Dublin 7',
+      hasEmail: false,
+      noted: {
+        projectType: 'several_rooms',
+        roomsInvolved: 'Kitchen and hall',
+        projectTypeOther: null,
+        kitchenLayout: null,
+        description: null,
+      },
+    })
+    expect(JSON.stringify(ctx.body)).not.toContain('089 900 0411')
+    // A customer's own enquiry is as before.
+    db.addEnquiry(answers(), TOKEN_B)
+    const web = await call(deps, { action: 'context', token: TOKEN_B })
+    expect(web.body).toMatchObject({ origin: 'web', noted: null, hasEmail: true })
+  })
+
+  it('takes the email, the address, corrections and anything else, then books with them', async () => {
+    const { db, deps } = setup()
+    const id = db.addEnquiry(byPhone, TOKEN_A, { origin: 'phone' })
+    const saved = await call(deps, {
+      action: 'update_details',
+      token: TOKEN_A,
+      details: {
+        email: 'aoife@example.com',
+        site_street: '12 Sample Road',
+        project_type: 'bathroom',
+        rooms_involved: '',
+        location: 'D07 X123',
+        description: 'Leak under the bath.',
+      },
+    })
+    expect(saved.body).toEqual({ status: 'saved' })
+    expect(db.enquiries.get(id)?.answers).toMatchObject({
+      email: 'aoife@example.com',
+      project_type: 'bathroom',
+      location: 'D07 X123',
+      description: 'Leak under the bath.',
+      site_street: '12 Sample Road',
+    })
+    expect(db.enquiries.get(id)?.answers.rooms_involved).toBeUndefined()
+    const ctx = await call(deps, { action: 'context', token: TOKEN_A })
+    expect(ctx.body.hasEmail).toBe(true)
+  })
+
+  it('refuses the new keys on a customer’s own enquiry, and a bad email', async () => {
+    const { db, deps } = setup()
+    db.addEnquiry(answers(), TOKEN_A)
+    const web = await call(deps, {
+      action: 'update_details',
+      token: TOKEN_A,
+      details: { email: 'other@example.com' },
+    })
+    expect(web.status).toBe(400)
+    db.addEnquiry(byPhone, TOKEN_B, { origin: 'phone' })
+    const bad = await call(deps, {
+      action: 'update_details',
+      token: TOKEN_B,
+      details: { email: 'not an email', site_street: '12 Sample Road' },
+    })
+    expect(bad.status).toBe(400)
+  })
+})

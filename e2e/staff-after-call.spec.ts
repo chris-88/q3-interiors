@@ -185,11 +185,11 @@ test('"We already spoke" cancels the call quietly and offers the three next step
   // It carries on to the next step: the site visit first (filled), the estimate last.
   await expect(sheet.getByRole('heading', { name: 'Choose the next step' })).toBeVisible()
   const choices = sheet
-    .getByRole('button', { name: 'Send a booking link' })
+    .getByRole('button', { name: 'Send the visit link' })
     .or(sheet.getByRole('link', { name: /^(Book the site visit|Write the estimate)$/ }))
   await expect(choices).toHaveText([
     'Book the site visit',
-    'Send a booking link',
+    'Send the visit link',
     'Write the estimate',
   ])
   await expect(choices.first()).toHaveClass(/bg-primary/)
@@ -285,11 +285,13 @@ test('staff book the site visit, typing the address it needs', async ({ page }) 
   })
 })
 
-test('a booking link: confirm, then the enquiry shows it was sent until they book', async ({
+test('an emailed visit link: confirm, then the enquiry shows it was sent until they book', async ({
   page,
 }) => {
   const world = await open(page, '/#/enquiries/e-held01')
-  const sheet = await chooseAction(page, /^Send a booking link/)
+  const sheet = await chooseAction(page, /^Send the visit link/)
+  // Sharing from the phone comes first; an enquiry with an email can still have it emailed.
+  await sheet.getByRole('button', { name: 'Email it to brian@example.com instead' }).click()
   await expect(sheet.getByRole('alertdialog')).toContainText(
     'Email brian@example.com a link to book their site visit?',
   )

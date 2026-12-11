@@ -130,7 +130,7 @@ export class FakeDb implements Db {
   addEnquiry(
     answers: Answers,
     token: string,
-    opts: { siteDetails?: Answers; expiresAt?: number } = {},
+    opts: { siteDetails?: Answers; expiresAt?: number; origin?: 'web' | 'phone' } = {},
   ): string {
     const id = `00000000-0000-4000-8000-${String(++this.seq).padStart(12, '0')}`
     this.enquiries.set(id, {
@@ -139,6 +139,7 @@ export class FakeDb implements Db {
       answers,
       site_details: opts.siteDetails ?? null,
       contact_requested_at: null,
+      origin: opts.origin ?? 'web',
     })
     this.tokens.set(token, {
       enquiryId: id,
@@ -294,15 +295,37 @@ export class FakeDb implements Db {
     const invalid = () => Object.assign(new Error('invalid'), { code: '22023' })
     const e = this.enquiries.get(enquiryId)!
     const v2 = typeof e.answers.appointment_preference === 'string'
+    // A phone enquiry (form phone_enquiry@1) also takes what was noted on the call and what the
+    // customer adds from the visit link; its address is optional until a visit is booked.
+    const byPhone = e.origin === 'phone'
+    const phoneKeys = [
+      'email',
+      'location',
+      'description',
+      'project_type',
+      'project_type_other',
+      'rooms_involved',
+      'kitchen_layout',
+    ]
     const next: Answers = { ...e.answers }
     for (const [key, value] of Object.entries(details)) {
-      if (!['phone', 'appointment_preference', 'site_street', 'site_unit'].includes(key))
-        throw invalid()
+      const allowed =
+        ['phone', 'appointment_preference', 'site_street', 'site_unit'].includes(key) ||
+        (byPhone && phoneKeys.includes(key))
+      if (!allowed) throw invalid()
       if (key === 'phone' || v2) next[key] = value.trim()
+      if (next[key] === '') delete next[key]
     }
     if (!/^\+?[0-9 ()-]{7,30}$/.test(String(next.phone ?? ''))) throw invalid()
+    if (typeof next.email === 'string' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.email))
+      throw invalid()
     const street = v2 ? next.site_street : details.site_street
-    if (v2 && next.appointment_preference === 'on_site' && String(street ?? '').length < 4)
+    if (
+      v2 &&
+      next.appointment_preference === 'on_site' &&
+      (byPhone ? street !== undefined : true) &&
+      String(street ?? '').length < 4
+    )
       throw invalid()
     if (v2 && next.appointment_preference !== 'on_site') {
       delete next.site_street

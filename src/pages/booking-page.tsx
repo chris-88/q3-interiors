@@ -23,10 +23,12 @@ import { TroubleMessage } from '@/components/trouble-message'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
 import { enquiryV2 } from '@/forms/enquiry/v2'
+import { enquiryV3 } from '@/forms/enquiry/v3'
 import { findField, validateFields } from '@/forms/logic'
-import type { FormField } from '@/forms/types'
+import type { FormField, SingleChoiceField } from '@/forms/types'
 import { formatClock, formatLongDate } from '@/lib/format'
 import {
   ROUTE_COPY,
@@ -122,15 +124,18 @@ function LineInput({
   type = 'text',
   autoComplete,
   optional,
+  hint,
 }: {
   id: string
   label: string
   value: string
   onChange: (value: string) => void
   error?: string
-  type?: 'text' | 'tel'
+  type?: 'text' | 'tel' | 'email'
   autoComplete: string
   optional?: boolean
+  /** A line under the label, e.g. why it is asked. */
+  hint?: string
 }) {
   return (
     <div className="flex flex-col gap-2" data-field={id}>
@@ -138,15 +143,23 @@ function LineInput({
         {label}
         {optional && <span className="text-muted-foreground font-normal"> (optional)</span>}
       </label>
+      {hint && (
+        <p id={`${id}-hint`} className="text-muted-foreground -mt-1 text-sm">
+          {hint}
+        </p>
+      )}
       <Input
         id={id}
         type={type}
-        inputMode={type === 'tel' ? 'tel' : undefined}
+        inputMode={type === 'tel' ? 'tel' : type === 'email' ? 'email' : undefined}
         autoComplete={autoComplete}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={
+          [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') ||
+          undefined
+        }
         className="h-12 text-base md:text-base"
       />
       {error && (
@@ -596,6 +609,489 @@ function TimeScreen({
   )
 }
 
+// ---------------------------------------------------------------------------------------------
+// The visit link Dad shares after a phone call (2026-12-11, call-now brief slice 3)
+// ---------------------------------------------------------------------------------------------
+
+const v3 = (id: string) => findField(enquiryV3, id) as FormField
+const projectField = v3('project_type') as SingleChoiceField
+const layoutField = v3('kitchen_layout') as SingleChoiceField
+const roomsField = v3('rooms_involved')
+const otherField = v3('project_type_other')
+const locationField = { ...v3('location'), required: false } as FormField
+const emailField = { ...v3('email'), required: false } as FormField
+const descriptionField: FormField = {
+  id: 'description',
+  type: 'textarea',
+  label: 'Anything else about the job?',
+  required: false,
+  maxLength: 1000,
+}
+
+type Noted = {
+  project_type: string
+  project_type_other: string
+  rooms_involved: string
+  kitchen_layout: string
+  location: string
+}
+
+/** "Bathroom in Dublin 7", in the customer's own words where they gave some. */
+function notedLine(n: Noted): string {
+  const label =
+    n.project_type === 'other' && n.project_type_other.trim()
+      ? n.project_type_other.trim()
+      : n.project_type === 'several_rooms' && n.rooms_involved.trim()
+        ? `Several rooms (${n.rooms_involved.trim()})`
+        : (projectField.options.find((o) => o.value === n.project_type)?.label ?? 'Your job')
+  return n.location.trim() ? `${label} in ${n.location.trim()}` : label
+}
+
+/**
+ * A phone enquiry's page: their first name, what was noted on the call (with a way to correct
+ * it), a site visit time, then what Dad could not ask: an email for the confirmation, the
+ * address, anything else about the job. Never the number he took or his own notes.
+ */
+function PhoneVisitScreen({
+  token,
+  ctx,
+  onBooked,
+}: {
+  token: string
+  ctx: BookingContext
+  onBooked: () => void
+}) {
+  const type = ctx.types.find((t) => t.mode === 'on_site') ?? null
+  const availability = useAvailability(token, type?.id ?? null)
+  const commit = useCommitBooking(token)
+  const saved: Noted = {
+    project_type: ctx.noted?.projectType ?? '',
+    project_type_other: ctx.noted?.projectTypeOther ?? '',
+    rooms_involved: ctx.noted?.roomsInvolved ?? '',
+    kitchen_layout: ctx.noted?.kitchenLayout ?? '',
+    location: ctx.location ?? '',
+  }
+  const [noted, setNoted] = useState<Noted>(saved)
+  const [correcting, setCorrecting] = useState(false)
+  const [slot, setSlot] = useState<Slot | null>(null)
+  const [key, setKey] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [askContact, setAskContact] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
+  const [waiting, setWaiting] = useState(false)
+  const [email, setEmail] = useState('')
+  const [street, setStreet] = useState(ctx.siteStreet ?? '')
+  const [unit, setUnit] = useState(ctx.siteUnit ?? '')
+  const [about, setAbout] = useState(ctx.noted?.description ?? '')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const inFlight = useRef(false)
+
+  const slots = useMemo(
+    () => (availability.data?.status === 'ok' ? availability.data.slots : []),
+    [availability.data],
+  )
+  const suggestions = useMemo(() => suggestSlots(slots), [slots])
+  const chosen = slot && slots.some((s) => s.start === slot.start) ? slot : null
+  const clearError = (k: string) =>
+    setErrors((all) => Object.fromEntries(Object.entries(all).filter(([x]) => x !== k)))
+  const setNote = (k: keyof Noted, v: string) => {
+    setNoted((n) => ({ ...n, [k]: v }))
+    clearError(k)
+  }
+  const choose = (s: Slot) => {
+    setSlot(s)
+    setKey(crypto.randomUUID())
+    clearError('slot')
+    setNotice(null)
+  }
+
+  const handleResult = (result: BookResult) => {
+    switch (result.status) {
+      case 'booked':
+      case 'already_booked':
+        setWaiting(true)
+        onBooked()
+        return
+      case 'slot_unavailable':
+        setNotice(SLOT_TAKEN)
+        setSlot(null)
+        setKey(null)
+        void availability.refetch()
+        return
+      case 'ineligible':
+        if (result.reason === 'site_address_required')
+          setErrors({ site_street: 'Add the house name or number and street.' })
+        else setUnavailable(true)
+        return
+      case 'unavailable':
+        setUnavailable(true)
+        return
+    }
+  }
+
+  const book = () => {
+    if (!type) return
+    const found = validateFields(
+      [
+        projectField,
+        layoutField,
+        roomsField,
+        otherField,
+        locationField,
+        emailField,
+        streetField,
+        unitField,
+        descriptionField,
+      ],
+      {
+        appointment_preference: 'on_site',
+        project_type: noted.project_type,
+        project_type_other: noted.project_type_other,
+        rooms_involved: noted.rooms_involved,
+        kitchen_layout: noted.kitchen_layout,
+        location: noted.location,
+        email,
+        site_street: street,
+        site_unit: unit,
+        description: about,
+      },
+    )
+    if (!chosen || !key) found.slot = 'Choose a time.'
+    // What was noted is shown to correct; it opens when something there needs attention.
+    if (['project_type', 'project_type_other', 'rooms_involved', 'location'].some((k) => found[k]))
+      setCorrecting(true)
+    setErrors(found)
+    if (Object.keys(found).length > 0 || !chosen || !key) {
+      window.requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]')
+          ?.focus(),
+      )
+      return
+    }
+    // Only what changed or was added; a follow-up no longer asked is cleared.
+    const details: DetailsPatch = {}
+    for (const k of ['project_type', 'location'] as const)
+      if (noted[k].trim() !== saved[k]) details[k] = noted[k].trim()
+    for (const [k, on] of [
+      ['project_type_other', 'other'],
+      ['rooms_involved', 'several_rooms'],
+      ['kitchen_layout', 'kitchen'],
+    ] as const) {
+      const v = noted.project_type === on ? noted[k].trim() : ''
+      if (v !== saved[k]) details[k] = v
+    }
+    if (email.trim()) details.email = email.trim()
+    if (street.trim() !== (ctx.siteStreet ?? '')) details.site_street = street.trim()
+    if (unit.trim() !== (ctx.siteUnit ?? '')) details.site_unit = unit.trim()
+    if (about.trim() !== (ctx.noted?.description ?? '')) details.description = about.trim()
+    if (inFlight.current) return
+    inFlight.current = true
+    commit.mutate(
+      {
+        details: Object.keys(details).length ? details : null,
+        typeId: type.id,
+        start: chosen.start,
+        idempotencyKey: key,
+      },
+      { onSuccess: handleResult, onSettled: () => (inFlight.current = false) },
+    )
+  }
+
+  if (!ctx.calendarAvailable || unavailable || !type) {
+    return (
+      <ContactPath
+        token={token}
+        context={ctx}
+        reason="Booking calendar not available"
+        intro="We cannot show times to book online at the moment. We can contact you to arrange one instead."
+      />
+    )
+  }
+  if (askContact) {
+    return (
+      <ContactPath
+        token={token}
+        context={ctx}
+        reason="No suitable time online"
+        intro="Ask us to contact you and we will arrange a time that suits."
+      />
+    )
+  }
+
+  const confirming = commit.isPending || waiting
+  const detailsRefused = commit.error instanceof InvalidDetailsError
+
+  return (
+    <section className="flex flex-col">
+      <Heading>{ctx.firstName ? `Hi ${ctx.firstName}` : 'Hello'}</Heading>
+      <p className="text-ink mt-2">Pick a time for us to come out and see the job. It’s free.</p>
+
+      <div className="border-rule mt-6 flex flex-col gap-3 border-t pt-6">
+        <h2 className="text-ink text-base font-medium">What we noted on the call</h2>
+        {!correcting ? (
+          <p className="text-ink">
+            <span className="font-medium">{notedLine(saved)}</span>{' '}
+            <button
+              type="button"
+              onClick={() => setCorrecting(true)}
+              className="inline-flex min-h-12 items-center underline underline-offset-4"
+            >
+              Not right? Change it
+            </button>
+          </p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <ChoiceCards
+              name="project_type"
+              legend="The job"
+              options={projectField.options.map((o) => ({ value: o.value, label: o.label }))}
+              value={noted.project_type || null}
+              onChange={(v) => setNote('project_type', v)}
+              error={errors.project_type}
+              reveal={(v) =>
+                v === 'other' ? (
+                  <LineInput
+                    id="project_type_other"
+                    label={otherField.label}
+                    autoComplete="off"
+                    value={noted.project_type_other}
+                    onChange={(x) => setNote('project_type_other', x)}
+                    error={errors.project_type_other}
+                  />
+                ) : v === 'several_rooms' ? (
+                  <LineInput
+                    id="rooms_involved"
+                    label={roomsField.label}
+                    optional
+                    autoComplete="off"
+                    value={noted.rooms_involved}
+                    onChange={(x) => setNote('rooms_involved', x)}
+                    error={errors.rooms_involved}
+                  />
+                ) : null
+              }
+            />
+            <LineInput
+              id="location"
+              label={locationField.label}
+              optional
+              autoComplete="postal-code"
+              value={noted.location}
+              onChange={(x) => setNote('location', x)}
+              error={errors.location}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="border-rule mt-6 flex flex-col border-t pt-6">
+        <h2 className="text-ink text-base font-medium">
+          {routeTitle('on_site', type.durationMinutes)} · Irish time
+        </h2>
+        {notice && (
+          <Alert className="mt-4" role="alert">
+            <AlertDescription>{notice}</AlertDescription>
+          </Alert>
+        )}
+        <div className="mt-4">
+          {availability.isPending ? (
+            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading times">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : availability.isError ? (
+            <Alert variant="destructive" role="alert">
+              <AlertTitle>We could not load the times</AlertTitle>
+              <AlertDescription>
+                <Button
+                  variant="outline"
+                  className="mt-2 h-12"
+                  onClick={() => void availability.refetch()}
+                >
+                  Try again
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : availability.data.status === 'unavailable' || slots.length === 0 ? (
+            <ContactPath
+              token={token}
+              context={ctx}
+              reason="No times available online"
+              intro="There are no times free for a site visit online just now. We can contact you to arrange one."
+            />
+          ) : (
+            <>
+              <fieldset data-field="slot" className="min-w-0">
+                <legend className="text-ink mb-2 text-base font-medium">Suggested times</legend>
+                <ul className="flex flex-col gap-2">
+                  {suggestions.map((s) => {
+                    const active = chosen?.start === s.start
+                    return (
+                      <li key={s.start}>
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          data-invalid={errors.slot ? true : undefined}
+                          onClick={() => choose(s)}
+                          className={cn(
+                            'text-ink flex min-h-12 w-full items-center justify-between gap-3 rounded-md border px-4 py-3 text-left text-base tabular-nums transition-colors duration-150 motion-reduce:transition-none',
+                            active
+                              ? 'border-action bg-soft border-2 px-[15px] py-[11px]'
+                              : 'border-input',
+                          )}
+                        >
+                          {formatSlotShort(s.start)}
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'flex size-6 shrink-0 items-center justify-center rounded-full border',
+                              active ? 'border-action bg-action text-white' : 'border-input',
+                            )}
+                          >
+                            {active && <Check className="size-4" />}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {errors.slot && (
+                  <p role="alert" className="text-destructive mt-2 text-sm">
+                    {errors.slot}
+                  </p>
+                )}
+              </fieldset>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3 h-auto min-h-12 w-full py-3 text-base whitespace-normal"
+                aria-expanded={showAll}
+                aria-controls="all-times"
+                onClick={() => setShowAll((v) => !v)}
+              >
+                {showAll ? 'Hide other times' : 'See more times'}
+              </Button>
+              {showAll && (
+                <div id="all-times" className="mt-6">
+                  <SlotPicker slots={slots} selected={chosen} onSelect={choose} />
+                </div>
+              )}
+              <p className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => setAskContact(true)}
+                  className="text-muted-foreground inline-flex min-h-12 items-center text-sm underline underline-offset-4"
+                >
+                  None of these suit? Ask Q3 to contact me
+                </button>
+              </p>
+
+              <div className="border-rule mt-6 flex flex-col gap-4 border-t pt-6">
+                <h2 className="text-ink text-base font-medium">A few details</h2>
+                {!ctx.hasEmail && (
+                  <LineInput
+                    id="email"
+                    label={emailField.label}
+                    type="email"
+                    optional
+                    hint="So we can send your confirmation."
+                    autoComplete="email"
+                    value={email}
+                    onChange={(v) => {
+                      setEmail(v)
+                      clearError('email')
+                    }}
+                    error={errors.email}
+                  />
+                )}
+                <LineInput
+                  id="site_street"
+                  label={streetField.label}
+                  autoComplete="address-line1"
+                  value={street}
+                  onChange={(v) => {
+                    setStreet(v)
+                    clearError('site_street')
+                  }}
+                  error={errors.site_street}
+                />
+                <LineInput
+                  id="site_unit"
+                  label={unitField.label}
+                  optional
+                  autoComplete="address-line2"
+                  value={unit}
+                  onChange={setUnit}
+                  error={errors.site_unit}
+                />
+                {!correcting && (
+                  <p className="text-muted-foreground text-sm">
+                    {locationField.label}:{' '}
+                    <span className="text-ink">{noted.location || 'not given yet'}</span>{' '}
+                    <button
+                      type="button"
+                      onClick={() => setCorrecting(true)}
+                      className="inline-flex min-h-12 items-center underline underline-offset-4"
+                    >
+                      {noted.location ? 'Change' : 'Add it'}
+                      <span className="sr-only"> the town or Eircode</span>
+                    </button>
+                  </p>
+                )}
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="description" className="text-ink text-base font-medium">
+                    {descriptionField.label}
+                    <span className="text-muted-foreground font-normal"> (optional)</span>
+                  </label>
+                  <Textarea
+                    id="description"
+                    className="min-h-24 text-base md:text-base"
+                    value={about}
+                    maxLength={1000}
+                    aria-invalid={errors.description ? true : undefined}
+                    onChange={(e) => setAbout(e.target.value)}
+                  />
+                </div>
+
+                {detailsRefused && (
+                  <Alert variant="destructive" role="alert">
+                    <AlertDescription>
+                      Those details could not be accepted. Check them and try again.
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {commit.isError && !detailsRefused && (
+                  <TroubleMessage
+                    error={commit.error}
+                    title="The booking has not gone through"
+                    keptNote="Your details are still on this page and the time is not booked yet."
+                  />
+                )}
+                <Button
+                  type="button"
+                  size="lg"
+                  className="h-auto min-h-12 w-full py-3 text-base whitespace-normal"
+                  disabled={confirming}
+                  onClick={book}
+                >
+                  {confirming
+                    ? 'Confirming your appointment…'
+                    : commit.isError && !detailsRefused
+                      ? 'Try again'
+                      : bookLabel('on_site', chosen)}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function BookingPage() {
   const { token = '' } = useParams()
   const [search] = useSearchParams()
@@ -707,13 +1203,22 @@ export function BookingPage() {
               </AlertDescription>
             </Alert>
           )}
-          <TimeScreen
-            key={`${round}-${current?.id ?? 'none'}`}
-            token={token}
-            ctx={ctx}
-            visit={visitLink}
-            onBooked={() => void context.refetch()}
-          />
+          {ctx.origin === 'phone' ? (
+            <PhoneVisitScreen
+              key={`${round}-${current?.id ?? 'none'}`}
+              token={token}
+              ctx={ctx}
+              onBooked={() => void context.refetch()}
+            />
+          ) : (
+            <TimeScreen
+              key={`${round}-${current?.id ?? 'none'}`}
+              token={token}
+              ctx={ctx}
+              visit={visitLink}
+              onBooked={() => void context.refetch()}
+            />
+          )}
         </div>
       </>
     )

@@ -51,7 +51,7 @@ function BookVisitTask({ enquiry }: { enquiry: EnquiryDetail }) {
     <TaskFrame
       enquiryId={enquiry.id}
       name={enquiryName(enquiry)}
-      title={link ? 'Send a booking link' : 'Book the site visit'}
+      title={link ? 'Send the visit link' : 'Book the site visit'}
       padded={!link}
       focusTitle
     >

@@ -6,7 +6,9 @@ import {
   useBookVisit,
   useCallOptions,
   callTimes,
+  useRecordVisitLinkShared,
   useSendVisitLink,
+  useShareVisitLink,
   useVisitOptions,
   type VisitSlot,
 } from '@/api/after-call'
@@ -31,22 +33,122 @@ const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const opened = 'aria-expanded:border-action aria-expanded:border-2 aria-expanded:bg-background'
 const wide = 'h-12 w-full sm:w-auto sm:px-6'
 
-export function SendLinkPanel({
+/**
+ * The site visit link, sent from Dad's own phone (call-now brief, slice 3): a fresh link and the
+ * message with it, then the phone's share sheet (or copy). Recorded only once it has gone.
+ */
+function ShareLinkPanel({ enquiry }: { enquiry: EnquiryDetail }) {
+  const mint = useShareVisitLink(enquiry.id)
+  const record = useRecordVisitLinkShared(enquiry.id)
+  const [done, setDone] = useState<'shared' | 'copied' | null>(null)
+  const [last, setLast] = useState<'shared' | 'copied' | null>(null)
+  const [copyFailed, setCopyFailed] = useState(false)
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+  const first = text(enquiry.answers.name).split(/\s+/)[0] || 'them'
+  const link = mint.data
+
+  const recorded = (how: 'shared' | 'copied') => {
+    setLast(how)
+    record.mutate(how, { onSuccess: () => setDone(how) })
+  }
+  const share = async () => {
+    if (!link) return
+    try {
+      await navigator.share({ text: link.message })
+      recorded('shared')
+    } catch (error) {
+      // Closing the share sheet is not a failure; copying is still there.
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setCopyFailed(false)
+    }
+  }
+  const copy = async () => {
+    if (!link) return
+    try {
+      await navigator.clipboard.writeText(link.message)
+      setCopyFailed(false)
+      recorded('copied')
+    } catch {
+      setCopyFailed(true)
+    }
+  }
+
+  if (done)
+    return (
+      <output className="block text-sm">
+        {done === 'shared'
+          ? `Visit link shared with ${first}. The enquiry now waits for them to book.`
+          : `Message copied. Paste it into a text or WhatsApp to ${first}.`}
+      </output>
+    )
+  if (!link)
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">
+          Send it from your phone. {first} picks a time for the site visit and adds what was not
+          asked on the call, like an email address.
+        </p>
+        {mint.isError && (
+          <p role="alert" className="text-destructive text-sm">
+            {mint.error.message.includes('site visit booked')
+              ? 'A site visit is already booked.'
+              : 'Could not get the link. Try again.'}
+          </p>
+        )}
+        <Button className={wide} disabled={mint.isPending} onClick={() => mint.mutate()}>
+          {mint.isPending ? 'Getting the link…' : 'Get the link'}
+        </Button>
+      </div>
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm font-medium">What {first} gets</p>
+      <p className="bg-soft rounded-md p-3 text-sm break-words select-all">{link.message}</p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        {canShare && (
+          <Button className={wide} disabled={record.isPending} onClick={() => void share()}>
+            Share
+          </Button>
+        )}
+        <Button
+          variant={canShare ? 'outline' : 'default'}
+          className={wide}
+          disabled={record.isPending}
+          onClick={() => void copy()}
+        >
+          Copy the message
+        </Button>
+      </div>
+      {copyFailed && (
+        <p role="alert" className="text-destructive text-sm">
+          Copying did not work here. Press and hold the message to copy it.
+        </p>
+      )}
+      {record.isError && last && (
+        <div role="alert" className="flex flex-col gap-2">
+          <p className="text-destructive text-sm">
+            The link went out but was not noted on the enquiry.
+          </p>
+          <Button variant="outline" className={wide} onClick={() => recorded(last)}>
+            Note it again
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The emailed booking link, for an enquiry that has an email. */
+function EmailLinkPanel({
   enquiry,
+  email,
   onClose,
 }: {
   enquiry: EnquiryDetail
+  email: string
   onClose: () => void
 }) {
   const send = useSendVisitLink(enquiry.id)
-  const email = text(enquiry.answers.email)
   const [sent, setSent] = useState(false)
-  if (!email)
-    return (
-      <p role="alert" className="text-destructive text-sm">
-        This enquiry has no email address. Ring them to book a time instead.
-      </p>
-    )
   if (sent)
     return (
       <output className="block text-sm">
@@ -73,6 +175,36 @@ export function SendLinkPanel({
   )
 }
 
+/** The visit link: shared from the phone first; by email too when there is an address. */
+export function SendLinkPanel({
+  enquiry,
+}: {
+  enquiry: EnquiryDetail
+  /** Kept for the sheet's call; the panel closes its own email confirm. */
+  onClose?: () => void
+}) {
+  const email = text(enquiry.answers.email)
+  const [byEmail, setByEmail] = useState(false)
+  return (
+    <div className="flex flex-col gap-4">
+      <ShareLinkPanel enquiry={enquiry} />
+      {email ? (
+        byEmail ? (
+          <EmailLinkPanel enquiry={enquiry} email={email} onClose={() => setByEmail(false)} />
+        ) : (
+          <Button variant="outline" className={wide} onClick={() => setByEmail(true)}>
+            Email it to {email} instead
+          </Button>
+        )
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          No email yet, so it cannot be emailed. They can add one when they book.
+        </p>
+      )}
+    </div>
+  )
+}
+
 export function BookVisitPanel({
   enquiry,
   onUseLink,
@@ -94,7 +226,7 @@ export function BookVisitPanel({
   const data = options.data
   const linkInstead = (
     <Button variant="outline" className={wide} onClick={onUseLink}>
-      Send a booking link instead
+      Send the visit link instead
     </Button>
   )
 
@@ -274,7 +406,7 @@ export function AfterCallChoices({ enquiry, now }: { enquiry: EnquiryDetail; now
           className={`${wide} ${opened}`}
           onClick={() => setChoice((c) => (c === 'link' ? 'none' : 'link'))}
         >
-          {linkSent ? 'Send the booking link again' : 'Send a booking link'}
+          {linkSent ? 'Send the visit link again' : 'Send the visit link'}
           <ChevronDown
             className={`size-4 transition-transform ${choice === 'link' ? 'rotate-180' : ''}`}
             aria-hidden="true"

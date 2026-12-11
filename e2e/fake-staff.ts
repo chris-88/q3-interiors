@@ -474,6 +474,35 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
         rows.push({ id, label, project_type: type, archived_at: null, position: rows.length + 1 })
         return json(route, 200, id)
       }
+      if (table === 'rpc/share_visit_link' || table === 'rpc/record_visit_link_shared') {
+        // The server's rules (see 20261219130000_visit_link_shared.sql).
+        if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })
+        const b = req.postDataJSON() as { p_enquiry_id: string; p_how?: string }
+        const row = ((world.tables.enquiries ?? []) as Record<string, unknown>[]).find(
+          (e) => e.id === b.p_enquiry_id,
+        )
+        if (!row) return json(route, 404, { code: 'P0002', message: 'enquiry not found' })
+        if (table === 'rpc/share_visit_link') {
+          const name = String((row.answers as Record<string, unknown>).name ?? '')
+          return json(route, 200, {
+            access_token: `tok-${String(row.id)}`,
+            expires_at: '2027-01-10T12:00:00Z',
+            first_name: name.split(/\s+/)[0] ?? '',
+            staff_first_name: caller.display_name.split(/\s+/)[0] ?? '',
+          })
+        }
+        if (b.p_how !== 'shared' && b.p_how !== 'copied')
+          return json(route, 400, { code: '22023', message: 'how' })
+        const at = new Date(world.now ?? Date.now()).toISOString()
+        row.visit_link_shared_at = at
+        row.visit_link_sent_at = at
+        pushEvent(row, {
+          kind: 'visit_link_shared',
+          detail: b.p_how === 'shared' ? 'Shared from the phone' : 'Copied to send',
+          actor_name: caller.display_name,
+        })
+        return json(route, 200, null)
+      }
       if (table === 'rpc/record_call_held_early' || table === 'rpc/send_visit_link') {
         // The server's rules (see 20261129140000_after_call.sql).
         if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })

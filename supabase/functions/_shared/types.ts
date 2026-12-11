@@ -60,6 +60,8 @@ export type EnquiryRow = {
   answers: Answers
   site_details: Answers | null
   contact_requested_at: string | null
+  /** web (the customer's form) or phone (added by staff after a call); absent in older fakes. */
+  origin?: string
 }
 
 export type CalendarJob = {

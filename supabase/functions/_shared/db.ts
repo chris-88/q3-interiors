@@ -53,7 +53,7 @@ export function createDb(): Db {
     },
     async getEnquiry(id) {
       const [row] =
-        await q`select id, reference, answers, site_details, contact_requested_at from public.enquiries where id = ${id}`
+        await q`select id, reference, answers, site_details, contact_requested_at, origin from public.enquiries where id = ${id}`
       if (!row) return null
       return {
         id: row.id,

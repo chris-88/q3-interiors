@@ -12,6 +12,14 @@ expect_absent() {
 expect_present() {
   if has "$1" "$2"; then echo "ok    $1 has \"$2\""; else echo "FAIL  $1 lacks \"$2\""; fail=1; fi
 }
+# A name as a whole word: record_visit, not record_visit_link_shared (a staff function).
+has_word() { grep -rqwF -- "$2" "$1"; }
+expect_word_present() {
+  if has_word "$1" "$2"; then echo "ok    $1 has \"$2\""; else echo "FAIL  $1 lacks \"$2\""; fail=1; fi
+}
+expect_word_absent() {
+  if has_word "$1" "$2"; then echo "FAIL  $1 contains \"$2\""; fail=1; else echo "ok    $1 has no \"$2\""; fi
+}
 
 # Staff-only strings must not reach the customer site.
 expect_absent dist 'Who takes bookings'
@@ -35,8 +43,8 @@ expect_absent dist-staff 'A photo from the doorway helps us see the whole room.'
 expect_absent dist 'enquiry-photos'
 expect_present dist-staff 'enquiry-photos'
 # Visit counting is customer-side only; the pilot report and chase flag are staff-side only.
-expect_present dist 'record_visit'
-expect_absent dist-staff 'record_visit'
+expect_word_present dist 'record_visit'
+expect_word_absent dist-staff 'record_visit'
 expect_absent dist 'pilot_report'
 expect_absent dist 'set_chase_details'
 expect_present dist-staff 'pilot_report'

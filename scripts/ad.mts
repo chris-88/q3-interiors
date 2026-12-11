@@ -17,7 +17,9 @@
 // them all, refuses anything that would still reach the network, and renders each file from the
 // exact HTML that is published. An animated ad moves with CSS animations only; the render pauses
 // them and seeks each to every frame's time (30 per second), so the video is the same every run
-// and never depends on how fast this machine is. ffmpeg encodes the frames.
+// and never depends on how fast this machine is. ffmpeg encodes the frames. A video that plays once
+// may carry a recorded voice (ad.json "audio": a file in the ad directory); it is muxed in as AAC
+// stereo at the recorded loudness, and the video runs as long as the voice plus a held last frame.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -86,10 +88,21 @@ type AdJson = {
    * up to 10 minutes, that plays through once and holds its last frame, e.g. a sales video).
    */
   playback?: Playback
+  /**
+   * A video that plays once may carry a recorded voice: an MP3, WAV or M4A in the ad directory.
+   * duration_ms is the voice's length plus the held last frame (up to AUDIO_TAIL_MAX_MS longer).
+   */
+  audio?: string
   created_by?: string
   /** Set by the first publish: later publishes from the same directory add versions. */
   ad_id?: string
 }
+
+/** A recorded voice: AAC stereo in the MP4, at least AUDIO_MIN_BITRATE, at the recorded loudness. */
+const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a']
+const AUDIO_BITRATE = 160_000
+const AUDIO_MIN_BITRATE = 128_000
+const AUDIO_TAIL_MAX_MS = 5000
 
 /** The same rule as the ad_versions.link_url check. */
 const LINK_RE = /^https:\/\/\S{1,1992}$/
@@ -131,6 +144,25 @@ function readAd(dir: string): AdJson & { sizes: AdSize[] } {
   if (ad.duration_ms !== undefined) {
     const problem = durationProblem(ad.duration_ms, ad.playback ?? 'loop')
     if (problem) problems.push(problem)
+  }
+  if (ad.audio !== undefined) {
+    if (ad.playback !== 'once')
+      problems.push('audio: only a video that plays once (playback "once") has a voice')
+    else if (!AUDIO_EXTENSIONS.includes(path.extname(ad.audio).toLowerCase()))
+      problems.push(`audio: a ${AUDIO_EXTENSIONS.join(', ')} file in the ad directory`)
+    else {
+      const full = path.resolve(dir, ad.audio)
+      if (!full.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(full))
+        problems.push(`audio: no file ${ad.audio} in the ad directory`)
+      else {
+        const voiceMs = Math.round(Number(ffprobe(full).format.duration) * 1000)
+        const extra = (ad.duration_ms ?? 0) - voiceMs
+        if (!(extra >= 0 && extra <= AUDIO_TAIL_MAX_MS))
+          problems.push(
+            `audio: the voice runs ${voiceMs} ms; duration_ms must be that plus a held end of 0 to ${AUDIO_TAIL_MAX_MS} ms (it is ${ad.duration_ms ?? 'missing'})`,
+          )
+      }
+    }
   }
   if (Boolean(ad.campaign) !== Boolean(ad.creative))
     problems.push('campaign and creative: give both slugs or neither')
@@ -214,6 +246,8 @@ type Rendered = {
   durationMs: number | null
   /** Video only: plays as a loop or once through. */
   playback?: Playback
+  /** Video only: carries a recorded voice. */
+  hasAudio?: boolean
 }
 
 type Motion = { name: string; delay: number; duration: number; iterations: number; end: number }
@@ -300,7 +334,7 @@ function ffprobe(file: string) {
       '-v',
       'error',
       '-show_entries',
-      'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt,sample_aspect_ratio,field_order,nb_frames:format=duration,format_name',
+      'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt,sample_aspect_ratio,field_order,nb_frames,channels,sample_rate,bit_rate:format=duration,format_name',
       '-of',
       'json',
       file,
@@ -313,8 +347,35 @@ function ffprobe(file: string) {
   }
 }
 
-/** H.264 in MP4, yuv420p, fixed 30 fps, square pixels, progressive, no audio, no edit list. */
-function encode(framesDir: string, file: string) {
+/**
+ * H.264 in MP4, yuv420p, fixed 30 fps, square pixels, progressive, no edit list. Silent, or with
+ * the voice as AAC stereo (the recorded level, padded with silence to the video's length).
+ */
+function encode(
+  framesDir: string,
+  file: string,
+  voice: { file: string; durationMs: number } | null,
+) {
+  // A mono voice is copied to both sides at its own level (ffmpeg's own upmix lowers it by 3 dB).
+  const mono = voice !== null && Number(ffprobe(voice.file).streams[0]?.channels) === 1
+  const audio = voice
+    ? [
+        '-map',
+        '0:v:0',
+        '-map',
+        '1:a:0',
+        '-c:a',
+        'aac',
+        '-b:a',
+        String(AUDIO_BITRATE),
+        '-ar',
+        '48000',
+        '-af',
+        `${mono ? 'pan=stereo|c0=c0|c1=c0' : 'aformat=channel_layouts=stereo'},apad`,
+        '-t',
+        String(voice.durationMs / 1000),
+      ]
+    : ['-an']
   execFileSync(
     'ffmpeg',
     [
@@ -325,6 +386,7 @@ function encode(framesDir: string, file: string) {
       String(VIDEO_FPS),
       '-i',
       path.join(framesDir, '%05d.png'),
+      ...(voice ? ['-i', voice.file] : []),
       '-c:v',
       'libx264',
       '-preset',
@@ -343,7 +405,7 @@ function encode(framesDir: string, file: string) {
       '+faststart',
       '-use_editlist',
       '0',
-      '-an',
+      ...audio,
       file,
     ],
     { stdio: ['ignore', 'inherit', 'inherit'] },
@@ -363,7 +425,7 @@ function hasEditList(file: string): boolean {
   return false
 }
 
-function checkVideo(file: string, p: Placement, durationMs: number) {
+function checkVideo(file: string, p: Placement, durationMs: number, withAudio: boolean) {
   const probe = ffprobe(file)
   const video = probe.streams.filter((s) => s.codec_type === 'video')
   const v = video[0]
@@ -383,8 +445,20 @@ function checkVideo(file: string, p: Placement, durationMs: number) {
     if (Number(v.nb_frames) !== (durationMs * VIDEO_FPS) / 1000)
       problems.push(`${v.nb_frames} frames, expected ${(durationMs * VIDEO_FPS) / 1000}`)
   }
-  if (probe.streams.length !== 1)
+  const audio = probe.streams.filter((s) => s.codec_type === 'audio')
+  if (!withAudio && probe.streams.length !== 1)
     problems.push('the file has streams besides the video (it should be silent)')
+  if (withAudio) {
+    const a = audio[0]
+    if (probe.streams.length !== 2 || audio.length !== 1 || !a)
+      problems.push('expected one video and one audio stream')
+    else {
+      if (a.codec_name !== 'aac') problems.push(`audio codec ${a.codec_name}, expected aac`)
+      if (Number(a.channels) !== 2) problems.push(`${a.channels} audio channels, expected stereo`)
+      if (!(Number(a.bit_rate) >= AUDIO_MIN_BITRATE))
+        problems.push(`audio at ${a.bit_rate} bit/s, expected at least ${AUDIO_MIN_BITRATE}`)
+    }
+  }
   if (Math.abs(Number(probe.format.duration) * 1000 - durationMs) > 1000 / VIDEO_FPS)
     problems.push(`length ${probe.format.duration} s, expected ${durationMs / 1000} s`)
   if (hasEditList(file)) problems.push('the file has an edit list (Meta asks for none)')
@@ -558,9 +632,10 @@ async function render(
           posterFile,
         )
         const mp4File = path.join(outDir, `${size}.mp4`)
-        encode(framesDir, mp4File)
+        const voice = ad.audio ? { file: path.resolve(dir, ad.audio), durationMs: loop } : null
+        encode(framesDir, mp4File, voice)
         fs.rmSync(framesDir, { recursive: true })
-        checkVideo(mp4File, p, loop)
+        checkVideo(mp4File, p, loop, voice !== null)
         const bytes = fs.statSync(mp4File).size
         if (bytes > MAX_VIDEO_BYTES)
           fail(`${size}.mp4 is ${bytes} bytes, over the 30 MB the ad files can hold`)
@@ -574,6 +649,7 @@ async function render(
           posterFile,
           durationMs: loop,
           playback: once ? 'once' : 'loop',
+          hasAudio: voice !== null,
         }
       }
       await page.close()
@@ -587,7 +663,7 @@ async function render(
       console.log(
         `ad: ${size} ${p.width}x${p.height} -> ${path.relative(ROOT, rendered.exportFile)} (${Math.round(rendered.bytes / 1024)} KB${
           animated
-            ? `, ${formatDuration(ad.duration_ms as number)} at ${VIDEO_FPS} fps${ad.playback === 'once' ? ', plays once' : ''}, poster ${path.basename(rendered.posterFile ?? '')}`
+            ? `, ${formatDuration(ad.duration_ms as number)} at ${VIDEO_FPS} fps${ad.playback === 'once' ? ', plays once' : ''}${rendered.hasAudio ? ', with the voice' : ''}, poster ${path.basename(rendered.posterFile ?? '')}`
             : ''
         })`,
       )
@@ -762,6 +838,7 @@ async function publish(dir: string, doneIds: string[]) {
         poster_path: posterPath,
         // Only sent for a video that plays once, so a stack before that column still takes loops.
         ...(f.playback === 'once' ? { playback: 'once' } : {}),
+        ...(f.hasAudio ? { has_audio: true } : {}),
       })
     }
     // Marks the named requests done in this version and puts the ad back to waiting for review.

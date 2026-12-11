@@ -133,6 +133,22 @@ describe('preview choices', () => {
     ])
     // A loop is unchanged.
     expect(previewOptions([video('vertical')], 'x', 1)[0]?.once).toBe(false)
+    expect(options.every((o) => !o.sound)).toBe(true)
+  })
+
+  it('a video with a recorded voice plays with sound, and says so', () => {
+    const voiced = (size: 'portrait' | 'vertical'): PreviewVariant => ({
+      ...video(size),
+      duration_ms: 212_000,
+      playback: 'once',
+      has_audio: true,
+    })
+    const options = previewOptions([voiced('portrait'), voiced('vertical')], 'x', 2)
+    expect(options.map((o) => [o.key, o.caption, o.sound])).toEqual([
+      ['reel', '1440 × 2560 · 3 minutes 32 seconds, plays once, with sound', true],
+      ['feed', '1440 × 1800 · 3 minutes 32 seconds, plays once, with sound', true],
+      ['still', '1440 × 1800', false],
+    ])
   })
 
   it('falls back to Feed and Stories images in the frame for ads without video', () => {

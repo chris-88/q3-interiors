@@ -118,6 +118,8 @@ export type PreviewVariant = {
   poster_path: string | null
   /** Video only: "loop" (default) or "once" (plays through once and holds its last frame). */
   playback?: string | null
+  /** Video only: the MP4 carries a recorded voice. */
+  has_audio?: boolean | null
 }
 
 export type PreviewOption = {
@@ -136,6 +138,8 @@ export type PreviewOption = {
   extra: { label: string; path: string; filename: string } | null
   /** A video that plays once (a sales video): no loop, and a position bar to move through it. */
   once: boolean
+  /** A video with a recorded voice: played with sound and the browser's own controls. */
+  sound: boolean
 }
 
 const size = (w: number, h: number) => `${w} × ${h}`
@@ -159,7 +163,7 @@ export function previewOptions(
     !v.duration_ms
       ? ''
       : once(v)
-        ? ` · ${formatDuration(v.duration_ms)}, plays once`
+        ? ` · ${formatDuration(v.duration_ms)}, plays once${v.has_audio ? ', with sound' : ''}`
         : ` · ${Math.round(v.duration_ms / 100) / 10} s`
   const options: PreviewOption[] = []
   if (isVideo(portrait) || isVideo(vertical)) {
@@ -174,6 +178,7 @@ export function previewOptions(
         height: vertical.height,
         caption: size(vertical.width, vertical.height) + length(vertical),
         once: once(vertical),
+        sound: once(vertical) && vertical.has_audio === true,
         download: {
           label: 'Download reel video',
           path: vertical.export_path,
@@ -192,6 +197,7 @@ export function previewOptions(
         height: portrait.height,
         caption: size(portrait.width, portrait.height) + length(portrait),
         once: once(portrait),
+        sound: once(portrait) && portrait.has_audio === true,
         download: {
           label: 'Download feed video',
           path: portrait.export_path,
@@ -231,6 +237,7 @@ export function previewOptions(
             }
           : null,
         once: false,
+        sound: false,
       })
     }
     return options
@@ -256,6 +263,7 @@ export function previewOptions(
       },
       extra: null,
       once: false,
+      sound: false,
     })
   }
   return options

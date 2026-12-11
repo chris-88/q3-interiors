@@ -2,6 +2,7 @@ import type { FormDefinition } from './types.ts'
 import { enquiryV1 } from './enquiry/v1.ts'
 import { enquiryV2 } from './enquiry/v2.ts'
 import { enquiryV3 } from './enquiry/v3.ts'
+import { phoneEnquiryV1 } from './phone-enquiry/v1.ts'
 import { prepareV1 } from './prepare/v1.ts'
 import { siteDetailsV1 } from './site-details/v1.ts'
 
@@ -16,6 +17,7 @@ export const publishedForms: FormDefinition[] = [
   enquiryV2,
   prepareV1,
   enquiryV3,
+  phoneEnquiryV1,
 ]
 
 export function findPublishedForm(formId: string, version: number): FormDefinition | undefined {

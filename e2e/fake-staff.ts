@@ -660,6 +660,113 @@ export async function installFakeStaff(page: Page, world: StaffWorld = staffWorl
         pushEvent(row, { kind: 'estimate_sent', detail: null, actor_name: caller.display_name })
         return json(route, 200, id)
       }
+      if (table === 'rpc/find_open_enquiries_by_phone' || table === 'rpc/create_phone_enquiry') {
+        // The server's rules (see 20261219120000_phone_enquiries.sql).
+        if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })
+        const key = (p: unknown) => {
+          const d = String(p ?? '').replace(/\D/g, '')
+          if (d.startsWith('00353')) return `0${d.slice(5)}`
+          if (d.startsWith('353') && d.length >= 11) return `0${d.slice(3)}`
+          return d
+        }
+        const rows = (world.tables.enquiries ?? []) as Record<string, unknown>[]
+        const open = (phone: unknown) =>
+          key(phone).length < 7
+            ? []
+            : rows
+                .filter(
+                  (e) =>
+                    key((e.answers as Record<string, unknown>).phone) === key(phone) &&
+                    e.outcome !== 'won' &&
+                    e.outcome !== 'lost' &&
+                    e.status !== 'unsuitable',
+                )
+                .map((e) => ({
+                  id: e.id,
+                  reference: e.reference,
+                  name: (e.answers as Record<string, unknown>).name ?? null,
+                  submitted_at: e.submitted_at,
+                }))
+        if (table === 'rpc/find_open_enquiries_by_phone') {
+          const b = req.postDataJSON() as { p_phone: string }
+          return json(route, 200, open(b.p_phone))
+        }
+        const b = req.postDataJSON() as {
+          p_idempotency_key: string
+          p_answers: Record<string, string>
+          p_notes: string | null
+          p_allow_duplicate: boolean
+        }
+        const again = rows.find((e) => e.idempotency_key === b.p_idempotency_key)
+        if (again) return json(route, 200, { id: again.id, reference: again.reference })
+        const a = b.p_answers
+        if (!a.name?.trim() || !a.phone?.trim() || !a.project_type)
+          return json(route, 400, { code: '22023', message: 'required' })
+        const matches = open(a.phone)
+        if (!b.p_allow_duplicate && matches.length > 0)
+          return json(route, 409, {
+            code: '23505',
+            message: 'open enquiry with this phone number',
+            details: JSON.stringify(
+              matches.map(({ id, reference, name }) => ({ id, reference, name })),
+            ),
+          })
+        const at = new Date(world.now ?? Date.now()).toISOString()
+        const id = `e-ph${String(rows.length + 1).padStart(4, '0')}`
+        const row: Record<string, unknown> = {
+          id,
+          idempotency_key: b.p_idempotency_key,
+          reference: `Q3-PH${String(rows.length + 1).padStart(4, '0')}`,
+          status: 'new',
+          status_reason: null,
+          form_id: 'phone_enquiry',
+          form_version: 1,
+          origin: 'phone',
+          submitted_at: at,
+          updated_at: at,
+          answers: { ...a, appointment_preference: 'on_site' },
+          marketing_opt_in: false,
+          marketing_opt_in_at: null,
+          site_details: null,
+          site_details_form_version: null,
+          contact_requested_at: null,
+          contact_request_reason: null,
+          added_after_booking_at: null,
+          prepare_details: null,
+          prepare_form_version: null,
+          outcome: null,
+          outcome_value: null,
+          outcome_reason: null,
+          outcome_note: null,
+          quote_amount: null,
+          quote_date: null,
+          won_date: null,
+          chase_flagged_at: null,
+          chase_note: null,
+          chase_flagged_by_name: null,
+          call_held_at: at,
+          visit_link_sent_at: null,
+          enquiry_attribution: null,
+          enquiry_events: [],
+          bookings: [],
+          estimates: [],
+        }
+        pushEvent(row, {
+          kind: 'submitted',
+          to_status: 'new',
+          detail: 'Added from a phone call',
+          actor_name: caller.display_name,
+        })
+        pushEvent(row, {
+          kind: 'call_held_early',
+          detail: 'Spoke with the customer on the phone',
+          actor_name: caller.display_name,
+        })
+        if (b.p_notes)
+          pushEvent(row, { kind: 'note_added', detail: b.p_notes, actor_name: caller.display_name })
+        world.tables.enquiries = [row, ...rows]
+        return json(route, 200, { id, reference: row.reference })
+      }
       if (table === 'rpc/add_enquiry_note') {
         // The server's rules (see 20261128160000_enquiry_notes.sql).
         if (!caller?.active) return json(route, 403, { code: '42501', message: 'not allowed' })

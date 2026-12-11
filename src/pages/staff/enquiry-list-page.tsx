@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RefreshCw, Search } from 'lucide-react'
+import { PhoneCall, RefreshCw, Search } from 'lucide-react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { useEnquiries, useFormVersions, type EnquirySummary } from '@/api/enquiries'
 import {
@@ -13,7 +13,7 @@ import { draftOf } from '@/lib/task-draft'
 import { useLoadedAt } from '@/components/staff/use-loaded-at'
 import { ExceptionsBanner } from '@/components/staff/exceptions-banner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { GROUP_LABELS, groupStages, type StageView } from '@/lib/enquiry-stage'
@@ -145,6 +145,16 @@ export function EnquiryListPage() {
           <RefreshCw className={`size-5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
         </Button>
       </div>
+
+      {!finished && (
+        <Link
+          to="/enquiries/new"
+          className={buttonVariants({ size: 'lg', className: 'h-12 gap-2 text-base' })}
+        >
+          <PhoneCall className="size-5" aria-hidden="true" />
+          New phone enquiry
+        </Link>
+      )}
 
       <div className="relative">
         <label htmlFor="enquiry-search" className="sr-only">

@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { phoneKey } from './phone-enquiries'
+
+// The module imports the Supabase client, which needs build-time env; this test needs neither.
+vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 
 describe('phoneKey', () => {
   it('matches the server: digits only, in national form', () => {

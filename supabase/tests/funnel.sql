@@ -86,6 +86,16 @@ select pg_temp.enquiry('00000000-0000-4000-8000-00000000e009', '2020-03-15 11:00
 select pg_temp.booking('00000000-0000-4000-8000-00000000e009', 'phone_consultation', '2020-03-16 12:00+00');
 select pg_temp.enquiry('00000000-0000-4000-8000-00000000e010', '2020-03-16 11:00+00', null, null);
 
+-- A phone enquiry (added by staff after a call: form phone_enquiry@1, untagged, call held at once)
+-- with a site visit booked, and two Call now taps.
+select pg_temp.enquiry('00000000-0000-4000-8000-00000000e011', '2020-03-20 11:00+00', null, null);
+update public.enquiries set origin = 'phone', form_id = 'phone_enquiry', form_version = 1,
+  call_held_at = submitted_at where id = '00000000-0000-4000-8000-00000000e011';
+select pg_temp.booking('00000000-0000-4000-8000-00000000e011', 'site_visit', '2020-03-25 10:00+00');
+insert into public.call_now_taps (tapped_at, path, utm_campaign) values
+  ('2020-03-20 10:55+00', '/', 'spring'), ('2020-03-21 10:00+00', '/our-work/fairview/', null),
+  ('2020-04-01 09:00+00', '/', null);
+
 -- Staff only.
 insert into auth.users (id, aud, role, email) values
   ('00000000-0000-4000-8000-00000000fa01', 'authenticated', 'authenticated', 'funnelstaff@example.invalid');
@@ -106,8 +116,35 @@ select pg_temp.expect((select saw_price = 5 and answered = 4 and qualified = 2 a
   and won = 1 and booked_other = 1 and booked_after = 1
   from f where campaign = 'spring'), 'spring: 5 (boundary in, April out), reasons, booked, after, other');
 select pg_temp.expect((select saw_price = 3 and answered = 2 and qualified = 0 and not_timing = 1 and not_budget = 1
-  and left_details = 1 and booked = 1 and booked_visit = 1 and booked_anyway = 1 and booked_other = 0
-  from f where campaign = '(unknown)'), 'no campaign: timing, budget, left details, booked anyway');
+  and left_details = 1 and booked = 1 and booked_visit = 1 and booked_anyway = 1 and booked_other = 1
+  and booked_other_phone = 1
+  from f where campaign = '(unknown)'), 'no campaign: timing, budget, left details, booked anyway, the phone one');
+select pg_temp.expect((select booked_other_phone = 0 from f where campaign = 'spring'), 'no phone booking in spring');
+
+-- The phone line.
+create temp table ph as select public.phone_funnel('2020-03-01', '2020-03-31') as v;
+select pg_temp.expect((select (v ->> 'taps')::int = 2 and (v ->> 'enquiries')::int = 1
+  and (v ->> 'call_held')::int = 1 and (v ->> 'visits_booked')::int = 1 and (v ->> 'won')::int = 0
+  and jsonb_array_length(v -> 'taps_by_page') = 2
+  and v -> 'taps_by_campaign' @> '[{"campaign": "spring", "count": 1}]'
+  and ((v -> 'visit_links_shared') = 'null'::jsonb) = not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'enquiries' and column_name = 'visit_link_shared_at')
+  from ph), 'taps by page and campaign; phone enquiries followed through');
+
+-- The pilot report keeps phone enquiries out of the web-form figures, on their own line.
+create temp table pr as select public.pilot_report('2020-03-01', '2020-03-31') as v;
+select pg_temp.expect((select (r ->> 'saved')::int = 1 and (r ->> 'booked')::int = 1
+  from pr, jsonb_array_elements(v -> 'rows') r where r ->> 'dim' = 'version' and r ->> 'key' = 'phone'),
+  'phone enquiries on their own line');
+select pg_temp.expect((select (r ->> 'saved')::int = (select count(*) from public.enquiries
+    where submitted_at >= '2020-03-01' and submitted_at < '2020-04-01' and origin <> 'phone')
+  from pr, jsonb_array_elements(v -> 'rows') r where r ->> 'dim' = 'all'),
+  'the web total leaves phone enquiries out');
+select pg_temp.expect(not exists (select 1 from pr, jsonb_array_elements(v -> 'rows') r
+  where r ->> 'dim' = 'route' and (r ->> 'saved')::int > (select count(*) from public.enquiries
+    where submitted_at >= '2020-03-01' and submitted_at < '2020-04-01' and origin <> 'phone')),
+  'no route split counts phone enquiries');
 
 -- Reconciles with the Report's booked for the same period.
 select pg_temp.expect((select sum(booked) + sum(booked_other) - sum(booked_after) from f)

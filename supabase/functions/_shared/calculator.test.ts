@@ -220,6 +220,7 @@ function fakeDb(over: Partial<CalculatorDb> = {}) {
       saved.push(c)
     },
     saveQualify: async () => true,
+    saveFollowUp: async () => 'ok' as const,
     limit: async () => true,
     ...over,
   }

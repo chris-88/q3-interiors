@@ -115,6 +115,7 @@ function db(over: Partial<CalculatorDb> = {}) {
       saved.push({ id, q })
       return true
     },
+    saveFollowUp: async () => 'ok' as const,
     limit: async () => true,
     ...over,
   }

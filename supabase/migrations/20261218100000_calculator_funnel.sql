@@ -6,6 +6,7 @@
 --   saw_price        calculations made in the period
 --   answered         ... with all four questions answered
 --   qualified        ... with outcome yes; not_area/not_rent/not_timing/not_budget for the no's
+--   left_details     ... no's who left their details on the no page (a follow-up)
 --   booked           enquiries holding one of those calculations with an appointment confirmed
 --                    (even if later cancelled: the Report's own rule); booked_call, booked_visit
 --                    by type; booked_qualified, booked_anyway (outcome no), booked_unanswered
@@ -23,7 +24,7 @@ create function public.calculator_funnel(p_from date, p_to date)
 returns table (
   campaign text, name text,
   saw_price bigint, answered bigint, qualified bigint,
-  not_area bigint, not_rent bigint, not_timing bigint, not_budget bigint,
+  not_area bigint, not_rent bigint, not_timing bigint, not_budget bigint, left_details bigint,
   booked bigint, booked_call bigint, booked_visit bigint,
   booked_qualified bigint, booked_anyway bigint, booked_unanswered bigint,
   call_held bigint, estimate_sent bigint, quote_sent bigint, won bigint,
@@ -72,7 +73,9 @@ begin
       count(*) filter (where c.qualify_reason = 'area') as not_area,
       count(*) filter (where c.qualify_reason = 'rent') as not_rent,
       count(*) filter (where c.qualify_reason = 'timing') as not_timing,
-      count(*) filter (where c.qualify_reason = 'budget') as not_budget
+      count(*) filter (where c.qualify_reason = 'budget') as not_budget,
+      count(*) filter (where c.qualify_outcome = 'no' and exists (
+        select 1 from public.calculation_follow_ups f where f.calculation_id = c.id)) as left_details
     from c group by c.campaign
   ),
   -- Enquiries holding this period's calculations.
@@ -114,6 +117,7 @@ begin
     coalesce(calc.qualified, 0)::bigint,
     coalesce(calc.not_area, 0)::bigint, coalesce(calc.not_rent, 0)::bigint,
     coalesce(calc.not_timing, 0)::bigint, coalesce(calc.not_budget, 0)::bigint,
+    coalesce(calc.left_details, 0)::bigint,
     coalesce(enq.booked, 0)::bigint, coalesce(enq.booked_call, 0)::bigint,
     coalesce(enq.booked_visit, 0)::bigint, coalesce(enq.booked_qualified, 0)::bigint,
     coalesce(enq.booked_anyway, 0)::bigint, coalesce(enq.booked_unanswered, 0)::bigint,

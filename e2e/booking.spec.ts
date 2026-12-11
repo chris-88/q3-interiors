@@ -167,3 +167,32 @@ test('the confirmation email leads with the time and what will happen', async ({
   )
   await shot(page, '12-confirmation-email')
 })
+
+// The sales video slot ships switched off (src/lib/sales-video.ts): the confirmation after a call
+// is as before, with nothing drawn and nothing fetched; the date, time and what happens next are
+// first and in view. The block itself, switched on, is tested in booking-outcome.test.tsx.
+for (const [name, size] of [
+  ['390', { width: 390, height: 844 }],
+  ['desktop', { width: 1280, height: 800 }],
+] as const) {
+  test(`call confirmation at ${name}: no sales video while it is not approved, details first`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size)
+    const videoRequests: string[] = []
+    page.on('request', (r) => {
+      if (/\/video\/|\.mp4|\.vtt/.test(r.url())) videoRequests.push(r.url())
+    })
+    await installFakeBackend(page)
+    await submitEnquiry(page)
+    await suggestions(page).first().click()
+    await page.getByRole('button', { name: /^Book call · / }).click()
+    const booked = page.getByRole('heading', { name: 'Your call is booked' })
+    await expect(booked).toBeVisible()
+    await expect(page.locator('video')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /how we work/i })).toHaveCount(0)
+    for (const el of [booked, page.getByText(/will ring you/), page.getByText(/^Reference/)])
+      await expect(el).toBeInViewport()
+    expect(videoRequests).toEqual([])
+  })
+}

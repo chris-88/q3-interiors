@@ -62,6 +62,7 @@ function seed() {
       won: 1,
       booked_other: 3,
       booked_after: 1,
+      booked_other_phone: 2,
     }),
     row('(unknown)', null, {
       saw_price: 20,
@@ -78,6 +79,24 @@ function seed() {
       booked_other: 2,
     }),
   ]
+  world.phoneFunnel = {
+    taps: 31,
+    taps_by_page: [
+      { path: '/', count: 20 },
+      { path: '/our-work/fairview/', count: 11 },
+    ],
+    taps_by_campaign: [
+      { campaign: 'spring', count: 9 },
+      { campaign: '(unknown)', count: 22 },
+    ],
+    enquiries: 25,
+    call_held: 25,
+    visit_links_shared: 21,
+    visits_booked: 12,
+    estimate_sent: 6,
+    quote_sent: 2,
+    won: 1,
+  }
   world.tables.campaigns = [
     {
       id: 'k1',
@@ -155,6 +174,16 @@ for (const [label, size] of [
         '€10.00',
       )
     }
+    // The phone line: taps and phone enquiries side by side, then followed through.
+    const phone = section.getByRole('region', { name: 'Phone' })
+    await expect(phone).toContainText('cannot be matched person to person')
+    await expect(phone).toContainText('Call now taps31')
+    await expect(phone).toContainText('Phone enquiries added25')
+    await expect(phone).toContainText('Home page20')
+    await expect(phone).toContainText('spring9')
+    await expect(phone).toContainText('Visit link shared21')
+    await expect(phone).toContainText('12 of 21, 57%')
+    await expect(section).toContainText('of which phone enquiries')
     await shot(page, `funnel-${label}`, size.width)
   })
 }

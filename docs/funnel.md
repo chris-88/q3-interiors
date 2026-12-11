@@ -24,6 +24,19 @@ From the price calculator to a won job, by campaign, in the staff console's Repo
 - **Reconciles with the Report:** booked + booked not through the calculator - booked after the period (calculator bookings whose enquiry came in after the range) = the Report's booked for the same range. The section says how many came in after the range. `supabase/tests/funnel.sql` checks it.
 - **Costs:** cost per qualified lead and per booking, for admins, only where spend was entered for that campaign in the range (`campaign_costs`).
 
+## The phone line
+
+A "Phone" block in the section (migration `20261220100000_phone_funnel`; vault brief `q3-call-now-and-phone-enquiries-brief`, "Analytics"), for the same range, from `public.phone_funnel(p_from, p_to)` (staff only):
+
+- **Call now taps** (`call_now_taps` in the range), with a split by page and, where the address carried tags, by campaign.
+- **Phone enquiries added** (`enquiries.origin = 'phone'`, sent in the range), shown beside the taps: the two cannot be matched person to person, and the block says so. Phone enquiries carry no campaign tag.
+- Those phone enquiries followed through, each as a share of the step before: Call held (at once, by how they are made), Visit link shared (slice C's `enquiries.visit_link_shared_at` or event `visit_link_shared`; the step is left out while that column does not exist), Site visit booked, Estimate sent, Quote sent, Won.
+
+Phone enquiries elsewhere in the Report:
+
+- **Pilot measures:** they are not web-form figures. The all, route and campaign splits leave them out, and the version split shows them on their own line, "Phone enquiries (added by staff)", with no landing sessions (before this they counted as "Form v1").
+- **Booked, not through the calculator** says how many were phone enquiries ("of which phone enquiries", `booked_other_phone`). `funnel_report` is unchanged, so the reconciliation with the Report's booked still holds (`supabase/tests/funnel.sql`).
+
 ## Not counted, and why
 
 - **Arrived:** the website (`q3interiors.ie`) records no visits, and landing sessions are arrivals on the booking site only, so the funnel starts at "Saw a price". The section says so.

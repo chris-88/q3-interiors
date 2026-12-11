@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   campaignTitle,
   costs,
+  phoneFunnelSchema,
+  phoneStepsOf,
   funnelRowSchema,
   ofText,
   stepsOf,
@@ -97,5 +99,50 @@ describe('the calculator funnel', () => {
     const r = funnelRowSchema.parse({ campaign: 'x', saw_price: '3', future: 1 })
     expect(r.saw_price).toBe(3)
     expect(r.left_details).toBe(0)
+  })
+})
+
+describe('the phone line', () => {
+  const phone = (over: Record<string, unknown> = {}) =>
+    phoneFunnelSchema.parse({
+      taps: 31,
+      taps_by_page: [
+        { path: '/', count: 20 },
+        { path: '/our-work/fairview/', count: 11 },
+        { bad: 1 },
+      ],
+      taps_by_campaign: [{ campaign: '(unknown)', count: 31 }],
+      enquiries: 25,
+      call_held: 25,
+      visit_links_shared: 21,
+      visits_booked: 12,
+      estimate_sent: 6,
+      quote_sent: 2,
+      won: 1,
+      ...over,
+    })
+
+  it('follows phone enquiries through, each as a share of the step before', () => {
+    const steps = phoneStepsOf(phone())
+    expect(steps.map((s) => s.label)).toEqual([
+      'Phone enquiries added',
+      'Call held',
+      'Visit link shared',
+      'Site visit booked',
+      'Estimate sent',
+      'Quote sent',
+      'Won',
+    ])
+    expect(steps[1]?.of).toBe('25 of 25, 100%')
+    expect(steps[2]?.of).toBe('21 of 25, 84%')
+    expect(steps[3]?.of).toBe('12 of 21, 57%')
+    expect(steps[4]?.of).toBe('6 of 12, too few to say')
+    expect(phone().taps_by_page).toHaveLength(2)
+  })
+
+  it('leaves out "Visit link shared" until it is recorded', () => {
+    const steps = phoneStepsOf(phone({ visit_links_shared: null }))
+    expect(steps.map((s) => s.key)).not.toContain('visit_links_shared')
+    expect(steps.find((s) => s.key === 'visits_booked')?.of).toBe('12 of 25, 48%')
   })
 })

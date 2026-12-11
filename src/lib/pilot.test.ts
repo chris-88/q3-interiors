@@ -64,6 +64,12 @@ describe('pilot report arithmetic', () => {
     expect(formatPer100(null, 0)).toBe('–')
   })
 
+  it('phone enquiries have their own line, with no landing sessions', () => {
+    const phone = row({ dim: 'version', key: 'phone', sessions: null })
+    expect(sessionsFor(phone, report, '2026-12-31')).toBeNull()
+    expect(rowLabel(phone)).toBe('Phone enquiries (added by staff)')
+  })
+
   it('formats shares, durations and labels', () => {
     expect(share(3, 18)).toBeCloseTo(0.1667, 3)
     expect(share(1, 0)).toBeNull()

@@ -9,6 +9,8 @@ import {
   campaignTitle,
   costs,
   funnelRowSchema,
+  phoneFunnelSchema,
+  phoneStepsOf,
   stepsOf,
   totalOf,
   wholeRun,
@@ -16,7 +18,7 @@ import {
 } from '@/lib/calculator-funnel'
 import { formatEuroCents } from '@/lib/campaigns'
 import { supabase } from '@/lib/supabase'
-import { parseRows } from '@/lib/tolerant'
+import { parseOne, parseRows } from '@/lib/tolerant'
 
 /*
  * The Report's Funnel section (vault brief q3-funnel-report-brief; docs/funnel.md): from the
@@ -37,6 +39,108 @@ function useCalculatorFunnel(from: string, to: string) {
 }
 
 type Cost = ReturnType<typeof costs>
+
+function usePhoneFunnel(from: string, to: string) {
+  return useQuery({
+    queryKey: ['phone-funnel', from, to],
+    enabled: from !== '' && to !== '' && from <= to,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('phone_funnel', { p_from: from, p_to: to })
+      if (error) throw toApiError(error)
+      return parseOne(phoneFunnelSchema, data, 'the phone line')
+    },
+  })
+}
+
+/** "/", "/our-work/fairview/": the page as a short label. */
+const pageLabel = (path: string) => (path === '/' ? 'Home page' : path)
+
+/**
+ * The phone line: Call now taps and phone enquiries added in the range, side by side (they
+ * cannot be matched person to person), then the phone enquiries followed through.
+ */
+function PhoneLine({ from, to }: { from: string; to: string }) {
+  const phone = usePhoneFunnel(from, to)
+  return (
+    <section aria-labelledby="phone-line" className="bg-background rounded-xl border p-4">
+      <h3 id="phone-line" className="font-medium">
+        Phone
+      </h3>
+      <p className="text-muted-foreground mt-1 text-sm">
+        Call now taps and phone enquiries cannot be matched person to person, so they are shown side
+        by side.
+      </p>
+      {phone.isPending ? (
+        <Skeleton className="mt-3 h-32 w-full" aria-label="Loading the phone line" />
+      ) : phone.isError ? (
+        <p role="alert" className="text-destructive mt-3 text-sm">
+          Could not load the phone line.{' '}
+          <Button variant="outline" size="sm" onClick={() => void phone.refetch()}>
+            Try again
+          </Button>
+        </p>
+      ) : (
+        <>
+          <dl className="mt-3 grid grid-cols-2 gap-3">
+            <div>
+              <dt className="text-muted-foreground text-sm">Call now taps</dt>
+              <dd className="text-title font-medium tabular-nums">{phone.data.taps}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground text-sm">Phone enquiries added</dt>
+              <dd className="text-title font-medium tabular-nums">{phone.data.enquiries}</dd>
+            </div>
+          </dl>
+          {phone.data.taps_by_page.length > 0 && (
+            <>
+              <h4 className="text-muted-foreground mt-3 text-sm font-medium">Taps by page</h4>
+              <ul className="text-muted-foreground mt-1 flex flex-col gap-0.5 text-sm">
+                {phone.data.taps_by_page.map((t) => (
+                  <li key={t.path} className="flex justify-between gap-3">
+                    <span className="min-w-0 break-all">{pageLabel(t.path)}</span>
+                    <span className="tabular-nums">{t.count}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {phone.data.taps_by_campaign.some((t) => t.campaign !== '(unknown)') && (
+            <>
+              <h4 className="text-muted-foreground mt-3 text-sm font-medium">Taps by campaign</h4>
+              <ul className="text-muted-foreground mt-1 flex flex-col gap-0.5 text-sm">
+                {phone.data.taps_by_campaign.map((t) => (
+                  <li key={t.campaign} className="flex justify-between gap-3">
+                    <span className="min-w-0 break-all">
+                      {t.campaign === '(unknown)' ? 'No campaign' : t.campaign}
+                    </span>
+                    <span className="tabular-nums">{t.count}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <h4 className="text-muted-foreground mt-3 text-sm font-medium">
+            Phone enquiries, followed through
+          </h4>
+          <ol className="mt-1 flex flex-col">
+            {phoneStepsOf(phone.data).map((st) => (
+              <li key={st.key} className="border-t py-2 first:border-t-0">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span>{st.label}</span>
+                  <span className="text-base font-medium tabular-nums">{st.count}</span>
+                </div>
+                {st.of && <p className="text-muted-foreground text-sm">{st.of}</p>}
+              </li>
+            ))}
+          </ol>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Phone enquiries have no campaign tag: they are added by staff after a call.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
 
 /** The steps as a list, for a phone: each with its count and its share of the step before. */
 function Steps({ row, cost }: { row: CalculatorFunnelRow; cost: Cost }) {
@@ -84,6 +188,12 @@ function Steps({ row, cost }: { row: CalculatorFunnelRow; cost: Cost }) {
           <dt className="text-muted-foreground">Booked, not through the calculator</dt>
           <dd className="tabular-nums">{row.booked_other}</dd>
         </div>
+        {row.booked_other_phone > 0 && (
+          <div className="flex justify-between gap-3 pl-3">
+            <dt className="text-muted-foreground">of which phone enquiries</dt>
+            <dd className="tabular-nums">{row.booked_other_phone}</dd>
+          </div>
+        )}
         {cost?.perQualified != null && (
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">Cost per qualified lead</dt>
@@ -189,6 +299,16 @@ function FunnelTable({
             {columns.map((c) => (
               <td key={c.head} className={cell}>
                 {c.row.booked_other}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th scope="row" className="text-muted-foreground py-1 pl-3 text-left font-normal">
+              of which phone enquiries
+            </th>
+            {columns.map((c) => (
+              <td key={c.head} className="text-muted-foreground py-1 pl-3 text-right tabular-nums">
+                {c.row.booked_other_phone}
               </td>
             ))}
           </tr>
@@ -309,6 +429,7 @@ export function CalculatorFunnel({
           )}
         </>
       )}
+      <PhoneLine from={from} to={to} />
       <ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-5 text-sm">
         <li>
           Visits to the website are not counted here: the website records no visits, so the funnel

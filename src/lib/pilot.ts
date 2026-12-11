@@ -45,7 +45,8 @@ export function countedFromDate(report: PilotReport): string {
  * number is a real zero.
  */
 export function sessionsFor(row: PilotRow, report: PilotReport, to: string): number | null {
-  if (row.dim === 'version' && row.key === '1') return null
+  // Form v1 never had sessions; phone enquiries are taken by staff, not from a landing session.
+  if (row.dim === 'version' && (row.key === '1' || row.key === 'phone')) return null
   if (to < countedFromDate(report)) return null
   return row.sessions ?? 0
 }
@@ -80,6 +81,7 @@ const LABELS: Record<string, string> = {
   'version:1': 'Form v1',
   'version:2': 'Form v2',
   'version:3': 'Form v3',
+  'version:phone': 'Phone enquiries (added by staff)',
   'route:phone': 'Phone call',
   'route:on_site': 'Site visit',
   'route:none': 'No route chosen',

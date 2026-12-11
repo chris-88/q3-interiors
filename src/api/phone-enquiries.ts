@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { supabase } from '@/lib/supabase'
 import { parseRows } from '@/lib/tolerant'
 import { ApiError, toApiError } from './errors'
+import { phoneKey } from '@/lib/phone'
 
 export type PhoneMatch = { id: string; reference: string; name: string | null }
 
@@ -15,14 +16,6 @@ const matchSchema = z.object({
   reference: z.string(),
   name: z.string().nullable().default(null),
 })
-
-/** Digits only, Irish national form: what the server matches on (`private.phone_key`). */
-export function phoneKey(phone: string): string {
-  const d = phone.replace(/\D/g, '')
-  if (d.startsWith('00353')) return `0${d.slice(5)}`
-  if (d.startsWith('353') && d.length >= 11) return `0${d.slice(3)}`
-  return d
-}
 
 /** Open enquiries (not won, lost or closed) with this number; asked once it looks like one. */
 export function useOpenEnquiriesByPhone(phone: string) {

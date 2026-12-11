@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { phoneKey } from './phone-enquiries'
+import { phoneKey } from './phone'
 
 describe('phoneKey', () => {
   it('matches the server: digits only, in national form', () => {
